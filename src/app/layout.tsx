@@ -14,7 +14,7 @@ const figtree = Figtree({
 });
 
 export const metadata: Metadata = {
-  title: "Voz amigos",
+  title: "Voz Amego",
   description: "Llamadas de voz para jugar en grupo. Abre el link y entra.",
   robots: { index: false },
   // El link de la sala es la llave: no se filtra a otras webs.

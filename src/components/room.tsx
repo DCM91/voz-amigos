@@ -2,10 +2,25 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isLocalOnly } from "@/lib/signaling";
-import { VoiceRoom } from "@/lib/voice-room";
+import { MAX_PEOPLE, VoiceRoom } from "@/lib/voice-room";
 import { Call } from "./call";
 
 const NICK_KEY = "voz-amigos:apodo";
+
+/** El navegador puede tener bloqueado el almacenamiento: recordar el apodo es opcional. */
+function readNick() {
+  try {
+    return localStorage.getItem(NICK_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function saveNick(nick: string) {
+  try {
+    localStorage.setItem(NICK_KEY, nick);
+  } catch {}
+}
 
 function joinError(error: unknown) {
   const name = error instanceof DOMException ? error.name : "";
@@ -15,6 +30,8 @@ function joinError(error: unknown) {
     return "No se encuentra ningún micro. Conecta uno y vuelve a entrar.";
   if (name === "NotReadableError")
     return "Otro programa está usando el micro. Ciérralo y vuelve a entrar.";
+  if (!name && navigator.mediaDevices)
+    return "No se pudo entrar en la sala. Recarga la página y vuelve a intentarlo.";
   return "No se pudo abrir el micro. Prueba con Chrome o Edge actualizados.";
 }
 
@@ -27,7 +44,15 @@ export function Room({ roomId }: { roomId: string }) {
 
   useEffect(() => {
     mounted.current = true;
+    // Con "atrás", el navegador puede devolver la página congelada con la llamada ya cerrada.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      active.current = null;
+      setRoom(null);
+    };
+    window.addEventListener("pageshow", onPageShow);
     return () => {
+      window.removeEventListener("pageshow", onPageShow);
       mounted.current = false;
       active.current?.leave();
       active.current = null;
@@ -40,11 +65,15 @@ export function Room({ roomId }: { roomId: string }) {
     event.preventDefault();
     const nick = String(new FormData(event.currentTarget).get("nick")).trim();
     if (!nick) return;
-    localStorage.setItem(NICK_KEY, nick);
+    saveNick(nick);
     setJoining(true);
     setError("");
     try {
-      const joined = await VoiceRoom.join(roomId, nick);
+      const joined = await VoiceRoom.join(roomId, nick, () => {
+        active.current = null;
+        setRoom(null);
+        setError(`La sala está llena: el máximo es de ${MAX_PEOPLE} personas.`);
+      });
       if (!mounted.current) return joined.leave();
       active.current = joined;
       setRoom(joined);
@@ -85,8 +114,7 @@ export function Room({ roomId }: { roomId: string }) {
               maxLength={24}
               autoComplete="nickname"
               ref={(input) => {
-                if (input && !input.value)
-                  input.value = localStorage.getItem(NICK_KEY) ?? "";
+                if (input && !input.value) input.value = readNick();
               }}
               className="rounded-lg border-2 border-chalk-dim bg-felt-deep px-4 py-3 text-xl"
             />

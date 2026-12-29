@@ -111,7 +111,15 @@ function peerNote(peer: PeerView) {
   return peer.ping === undefined ? state : `${state}, ${peer.ping} ms`;
 }
 
+/** iOS no deja que una web cambie el volumen: allí solo se puede silenciar. */
+function canSetVolume() {
+  const audio = new Audio();
+  audio.volume = 0.5;
+  return audio.volume === 0.5;
+}
+
 function PeerLane({ room, peer }: { room: VoiceRoom; peer: PeerView }) {
+  const [adjustable] = useState(canSetVolume);
   return (
     <li className="grid items-center gap-x-8 gap-y-2 py-4 sm:grid-cols-[1fr_9rem_12rem]">
       <div className="min-w-0">
@@ -128,18 +136,20 @@ function PeerLane({ room, peer }: { room: VoiceRoom; peer: PeerView }) {
         target={peer.nick}
         compact
       />
-      <label className="flex flex-col gap-1 text-sm text-chalk-dim">
-        Volumen {Math.round(peer.volume * 100)}%
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={peer.volume}
-          aria-label={`Volumen de ${peer.nick}`}
-          onChange={(event) => room.setVolume(peer.id, event.target.valueAsNumber)}
-        />
-      </label>
+      {adjustable && (
+        <label className="flex flex-col gap-1 text-sm text-chalk-dim">
+          Volumen {Math.round(peer.volume * 100)}%
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={peer.volume}
+            aria-label={`Volumen de ${peer.nick}`}
+            onChange={(event) => room.setVolume(peer.id, event.target.valueAsNumber)}
+          />
+        </label>
+      )}
     </li>
   );
 }

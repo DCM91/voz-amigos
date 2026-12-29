@@ -18,6 +18,9 @@ const PING_MS = 3_000;
 const PACKET_MS = 10;
 const VOICE_BITRATE = 64_000;
 
+/** En malla cada uno envía su voz a todos: con más gente se satura la subida. */
+export const MAX_PEOPLE = 8;
+
 export type PeerStatus = "connecting" | "connected" | "failed";
 
 export interface PeerView {
@@ -88,20 +91,28 @@ export class VoiceRoom {
   private selfMeter: Meter;
   private muted = false;
   private deafened = false;
+  private mutedBeforeDeafen = false;
+  private micRequest = 0;
   private online = false;
   private micLost = false;
   private closed = false;
   private view: RoomView;
 
-  static async join(roomId: string, nick: string): Promise<VoiceRoom> {
+  static async join(roomId: string, nick: string, onFull: () => void): Promise<VoiceRoom> {
     const mic = await navigator.mediaDevices.getUserMedia(micConstraints());
-    return new VoiceRoom(roomId, nick, mic);
+    try {
+      return new VoiceRoom(roomId, nick, mic, onFull);
+    } catch (error) {
+      mic.getTracks().forEach((track) => track.stop());
+      throw error;
+    }
   }
 
   private constructor(
     roomId: string,
     private readonly nick: string,
     private mic: MediaStream,
+    private readonly onFull: () => void,
   ) {
     this.selfMeter = this.createMeter(mic);
     this.watchMic();
@@ -145,10 +156,14 @@ export class VoiceRoom {
     this.applyMute();
   }
 
-  /** Dejar de oír a los demás también silencia el micro, para no hablar sin enterarse. */
+  /**
+   * Dejar de oír a los demás también silencia el micro, para no hablar sin enterarse.
+   * Al volver a oír, el micro queda como estaba.
+   */
   setDeafened(deafened: boolean) {
+    if (deafened) this.mutedBeforeDeafen = this.muted;
     this.setDeafenedOnly(deafened);
-    this.muted = deafened;
+    this.muted = deafened || this.mutedBeforeDeafen;
     this.applyMute();
   }
 
@@ -172,8 +187,11 @@ export class VoiceRoom {
   }
 
   async setMic(deviceId: string) {
+    const request = ++this.micRequest;
     const mic = await navigator.mediaDevices.getUserMedia(micConstraints(deviceId));
-    if (this.closed) return mic.getTracks().forEach((track) => track.stop());
+    // Si mientras se abría se ha elegido otro, vale el último.
+    if (this.closed || request !== this.micRequest)
+      return mic.getTracks().forEach((track) => track.stop());
     this.releaseMic();
     this.mic = mic;
     this.micLost = false;
@@ -223,7 +241,17 @@ export class VoiceRoom {
       return;
     }
 
+    if (message.type === "full") {
+      this.leave();
+      this.onFull();
+      return;
+    }
+
     const known = this.peers.get(from);
+    if (!known && this.peers.size >= MAX_PEOPLE - 1) {
+      this.send({ type: "full" }, from);
+      return;
+    }
     const peer = known ?? this.addPeer(from);
     peer.nick = String(message.nick).slice(0, 24);
     peer.muted = Boolean(message.muted);
@@ -498,15 +526,17 @@ export class VoiceRoom {
       online: this.online,
       micLost: this.micLost,
       micId: this.mic.getAudioTracks()[0]?.getSettings().deviceId ?? "",
-      peers: [...this.peers.values()].map(({ id, nick, muted, volume, silenced, status, ping }) => ({
-        id,
-        nick,
-        muted,
-        volume,
-        silenced,
-        status,
-        ping,
-      })),
+      peers: [...this.peers.values()].map(
+        ({ id, nick, muted, volume, silenced, status, ping }) => ({
+          id,
+          nick,
+          muted,
+          volume,
+          silenced,
+          status,
+          ping,
+        }),
+      ),
     };
   }
 

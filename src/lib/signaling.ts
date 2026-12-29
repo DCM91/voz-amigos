@@ -1,9 +1,10 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 
 /** Lo que viaja por el canal de señalización. La voz nunca pasa por aquí. */
 export type SignalBody =
   | { type: "hello" } // "estoy aquí": al entrar, periódicamente y al cambiar de estado
   | { type: "bye" }
+  | { type: "full" } // no cabe nadie más: quien lo recibe se va
   | { type: "call-me" } // pide a quien inicia la conexión que envíe una oferta nueva
   | { type: "offer"; session: string; sdp: string }
   | { type: "answer"; session: string; sdp: string }
@@ -34,8 +35,6 @@ const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 /** Sin Supabase configurado, la sala solo conecta pestañas del mismo navegador. */
 export const isLocalOnly = !url || !key;
 
-let client: SupabaseClient | undefined;
-
 export function openSignaling(
   roomId: string,
   selfId: string,
@@ -63,19 +62,26 @@ function openSupabase(
   selfId: string,
   { onMessage, onOnline, onGone }: Handlers,
 ): Signaling {
-  const supabase = (client ??= createClient(supabaseUrl, supabaseKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  }));
+  // Un cliente por entrada: así se puede volver a entrar mientras se cierra la anterior.
+  const supabase = createClient(supabaseUrl, supabaseKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      storageKey: `voz-amigos:${selfId}`,
+    },
+  });
   const channel = supabase.channel(`sala:${roomId}`, {
     config: { broadcast: { self: false }, presence: { key: selfId } },
   });
   let online = false;
+  let closed = false;
   channel
     .on("broadcast", { event: "signal" }, ({ payload }) =>
       onMessage(payload as SignalMessage),
     )
     .on("presence", { event: "leave" }, ({ key }) => onGone(key))
     .subscribe((status) => {
+      if (closed) return;
       online = status === "SUBSCRIBED";
       if (online) void channel.track({});
       onOnline(online);
@@ -88,6 +94,7 @@ function openSupabase(
       void channel.send({ type: "broadcast", event: "signal", payload: message });
     },
     close() {
+      closed = true;
       online = false;
       // Margen para que el "bye" salga antes de cerrar el canal.
       setTimeout(() => void supabase.removeChannel(channel), 250);

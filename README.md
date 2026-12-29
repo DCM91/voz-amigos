@@ -1,8 +1,8 @@
-# Voz amigos
+# Voz Amego
 
 Llamadas de voz en grupo desde el navegador. Se crea una sala, se pasa el link y listo.
 
-- **Voz:** WebRTC, directa entre los participantes (malla). Pensado para unas 6-8 personas.
+- **Voz:** WebRTC, directa entre los participantes (malla). Máximo 8 personas por sala.
 - **Señalización:** Supabase Realtime (Broadcast y Presence). Solo pone en contacto a los navegadores.
 - **Web:** Next.js, Tailwind y Vercel.
 
@@ -14,6 +14,14 @@ npm run dev
 ```
 
 Sin Supabase funciona en modo local: solo conecta pestañas del mismo navegador. Usa auriculares para evitar el eco.
+
+## Pruebas
+
+```
+npm test
+```
+
+Compila la web y simula llamadas reales con varios Chrome y micros de mentira. Necesita Chrome instalado y Supabase configurado en `.env.local`.
 
 ## Conectar Supabase
 
@@ -33,7 +41,8 @@ El plan gratuito pausa los proyectos tras una semana sin uso; se reactivan desde
 
 ## Límites conocidos
 
-- Quien tenga el link puede entrar en la sala.
+- Quien tenga el link puede entrar en la sala y hacerse pasar por otro participante.
+- El límite de 8 lo aplican los navegadores que ya están dentro. Si varios entran a la vez en la última plaza, puede que se rechace a más de uno.
 - Al ser conexión directa, los participantes pueden ver la IP de los demás.
 - Algunas redes impiden la conexión directa. Haría falta un servidor TURN en `ICE_SERVERS` (`src/lib/voice-room.ts`).
 - El navegador no permite pulsar para hablar con el juego en primer plano.
