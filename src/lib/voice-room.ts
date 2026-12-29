@@ -42,6 +42,8 @@ export interface RoomView {
   deafened: boolean;
   online: boolean;
   micLost: boolean;
+  /** El navegador no permite conexiones directas. */
+  blocked: boolean;
   micId: string;
   peers: PeerView[];
 }
@@ -62,6 +64,28 @@ interface Peer extends PeerView {
 interface Meter {
   read(): number;
   stop(): void;
+}
+
+/**
+ * Algunos navegadores bloquean las conexiones directas por privacidad (ajuste de WebRTC,
+ * VPN o extensiones). Entonces no ofrecen ninguna dirección a la que conectarse.
+ */
+async function isDirectBlocked() {
+  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  try {
+    pc.createDataChannel("prueba");
+    return await new Promise<boolean>((resolve, reject) => {
+      pc.onicecandidate = ({ candidate }) => {
+        if (candidate?.candidate) resolve(false);
+      };
+      pc.onicegatheringstatechange = () => {
+        if (pc.iceGatheringState === "complete") resolve(true);
+      };
+      pc.setLocalDescription().catch(reject);
+    });
+  } finally {
+    pc.close();
+  }
 }
 
 function micConstraints(deviceId?: string): MediaStreamConstraints {
@@ -95,6 +119,7 @@ export class VoiceRoom {
   private micRequest = 0;
   private online = false;
   private micLost = false;
+  private blocked = false;
   private closed = false;
   private view: RoomView;
 
@@ -133,6 +158,7 @@ export class VoiceRoom {
       setInterval(() => void this.measurePings(), PING_MS),
     ];
     window.addEventListener("pagehide", this.leave);
+    void this.checkBlocked();
   }
 
   // --- Interfaz para React ---
@@ -302,6 +328,11 @@ export class VoiceRoom {
   }
 
   // --- Conexiones ---
+
+  private async checkBlocked() {
+    this.blocked = await isDirectBlocked().catch(() => false);
+    this.emit();
+  }
 
   private isInitiator(peer: Peer) {
     return this.selfId < peer.id;
@@ -525,6 +556,7 @@ export class VoiceRoom {
       deafened: this.deafened,
       online: this.online,
       micLost: this.micLost,
+      blocked: this.blocked,
       micId: this.mic.getAudioTracks()[0]?.getSettings().deviceId ?? "",
       peers: [...this.peers.values()].map(
         ({ id, nick, muted, volume, silenced, status, ping }) => ({

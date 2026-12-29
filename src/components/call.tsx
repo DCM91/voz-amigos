@@ -40,6 +40,13 @@ export function Call({ room, onLeave }: { room: VoiceRoom; onLeave: () => void }
             Sin conexión con la sala. Reintentando; las llamadas ya abiertas siguen.
           </p>
         )}
+        {view.blocked && (
+          <p className="mt-4 text-coral">
+            Tu navegador bloquea las llamadas directas y no podrás hablar. Entra con
+            Chrome o Edge, o revisa el ajuste de WebRTC, la VPN y las extensiones de
+            privacidad.
+          </p>
+        )}
         {view.micLost && (
           <p className="mt-4 text-coral">
             Se ha desconectado tu micro. Elige otro abajo.

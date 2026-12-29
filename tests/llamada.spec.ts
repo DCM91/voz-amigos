@@ -1,4 +1,12 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { existsSync } from "node:fs";
+import {
+  chromium,
+  expect,
+  firefox,
+  test,
+  type Browser,
+  type Page,
+} from "@playwright/test";
 
 /** Guarda lo que la página abre, para comprobar la voz y el micro de verdad. */
 function spy() {
@@ -38,7 +46,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 
 /** Cada participante usa su propio contexto, como si fuera otro ordenador. */
 async function newPage(browser: Browser) {
-  const context = await browser.newContext();
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const page = await context.newPage();
   await page.addInitScript(spy);
   return page;
@@ -267,4 +275,58 @@ test("en móvil nada se sale de la pantalla", async ({ browser }) => {
 test("la web se llama Voz Amego", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle("Voz Amego");
+});
+
+test("Chrome y Firefox se oyen", async ({ browser }) => {
+  test.skip(!existsSync(firefox.executablePath()), "Falta: npx playwright install firefox");
+  const other = await firefox.launch({
+    // La configuración general es para Chrome.
+    channel: undefined,
+    args: [],
+    firefoxUserPrefs: {
+      "media.navigator.streams.fake": true,
+      "media.navigator.permission.disabled": true,
+      "media.autoplay.default": 0,
+    },
+  });
+  try {
+    // Dos salas para que cada navegador entre primero una vez.
+    for (const [first, second] of [
+      [browser, other],
+      [other, browser],
+    ]) {
+      const room = newRoom();
+      const a = await enter(first, room, "Primero");
+      const b = await enter(second, room, "Segundo");
+      for (const page of [a, b]) {
+        await expect(page.getByText(/^Conectado, \d+ ms$/)).toBeVisible();
+        await expect.poll(async () => (await energy(page)).some((e) => e > 0)).toBe(true);
+      }
+    }
+  } finally {
+    await other.close();
+  }
+});
+
+test("avisa si el navegador bloquea las llamadas directas", async ({ browser }) => {
+  const blocked = await chromium.launch({
+    channel: "chrome",
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+      "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    ],
+  });
+  const warning = /bloquea las llamadas directas/;
+  try {
+    const room = newRoom();
+    const a = await enter(blocked, room, "Bloqueado");
+    await expect(a.getByText(warning)).toBeVisible();
+    const b = await enter(browser, room, "Normal");
+    await count(b, 2);
+    await expect(b.getByText(warning)).toHaveCount(0);
+  } finally {
+    await blocked.close();
+  }
 });

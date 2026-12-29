@@ -21,7 +21,7 @@ Sin Supabase funciona en modo local: solo conecta pestañas del mismo navegador.
 npm test
 ```
 
-Compila la web y simula llamadas reales con varios Chrome y micros de mentira. Necesita Chrome instalado y Supabase configurado en `.env.local`.
+Compila la web y simula llamadas reales con varios Chrome y micros de mentira. Necesita Chrome instalado y Supabase configurado en `.env.local`. Para probar también con Firefox, ejecuta antes `npx playwright install firefox`.
 
 ## Conectar Supabase
 
@@ -45,6 +45,7 @@ El plan gratuito pausa los proyectos tras una semana sin uso; se reactivan desde
 - El límite de 8 lo aplican los navegadores que ya están dentro. Si varios entran a la vez en la última plaza, puede que se rechace a más de uno.
 - Al ser conexión directa, los participantes pueden ver la IP de los demás.
 - Algunas redes impiden la conexión directa. Haría falta un servidor TURN en `ICE_SERVERS` (`src/lib/voice-room.ts`).
+- Si el navegador bloquea WebRTC (por ejemplo, Opera con "Desactivar UDP sin proxy"), no hay llamada: la app avisa.
 - El navegador no permite pulsar para hablar con el juego en primer plano.
 
 ## Código
