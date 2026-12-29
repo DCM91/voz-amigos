@@ -1,26 +1,63 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-felt: #10403a;
+  --color-felt-deep: #0a2f2b;
+  --color-felt-raised: #1a554d;
+  --color-chalk: #eef3e6;
+  --color-chalk-dim: #a9c6ba;
+  --color-lamp: #ffc93c;
+  --color-coral: #ff8a70;
+  --font-sans: var(--font-figtree);
+  --font-display: var(--font-anybody);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-felt);
+  color: var(--color-chalk);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-lamp);
+  outline-offset: 3px;
+}
+
+/* El nombre se ensancha con la voz: --level (0 a 1) lo escribe VoiceRoom. */
+.voice-name {
+  --level: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-stretch: calc(70% + 70% * var(--level));
+  transition: font-stretch 90ms linear, color 150ms;
+}
+
+.voice-name[data-speaking] {
+  color: var(--color-lamp);
+}
+
+.headline {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-stretch: 115%;
+  animation: speak 900ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes speak {
+  from {
+    font-stretch: 60%;
+  }
+}
+
+input[type="range"] {
+  accent-color: var(--color-chalk);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .headline {
+    animation: none;
+  }
+  .voice-name {
+    font-stretch: 90%;
+    transition: none;
+  }
 }

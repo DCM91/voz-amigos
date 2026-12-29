@@ -1,0 +1,107 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isLocalOnly } from "@/lib/signaling";
+import { VoiceRoom } from "@/lib/voice-room";
+import { Call } from "./call";
+
+const NICK_KEY = "voz-amigos:apodo";
+
+function joinError(error: unknown) {
+  const name = error instanceof DOMException ? error.name : "";
+  if (name === "NotAllowedError")
+    return "El navegador tiene bloqueado el micro. Permítelo en el candado de la barra de direcciones y vuelve a entrar.";
+  if (name === "NotFoundError")
+    return "No se encuentra ningún micro. Conecta uno y vuelve a entrar.";
+  if (name === "NotReadableError")
+    return "Otro programa está usando el micro. Ciérralo y vuelve a entrar.";
+  return "No se pudo abrir el micro. Prueba con Chrome o Edge actualizados.";
+}
+
+export function Room({ roomId }: { roomId: string }) {
+  const [room, setRoom] = useState<VoiceRoom | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [error, setError] = useState("");
+  const active = useRef<VoiceRoom | null>(null);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      active.current?.leave();
+      active.current = null;
+      // Next puede conservar la página oculta al navegar: al volver se pide entrar de nuevo.
+      setRoom(null);
+    };
+  }, []);
+
+  async function join(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const nick = String(new FormData(event.currentTarget).get("nick")).trim();
+    if (!nick) return;
+    localStorage.setItem(NICK_KEY, nick);
+    setJoining(true);
+    setError("");
+    try {
+      const joined = await VoiceRoom.join(roomId, nick);
+      if (!mounted.current) return joined.leave();
+      active.current = joined;
+      setRoom(joined);
+    } catch (cause) {
+      setError(joinError(cause));
+    } finally {
+      setJoining(false);
+    }
+  }
+
+  function leave() {
+    room?.leave();
+    active.current = null;
+    setRoom(null);
+  }
+
+  return (
+    <>
+      {isLocalOnly && (
+        <p className="bg-felt-deep px-6 py-3 text-sm text-chalk-dim">
+          Modo local: solo se conectan pestañas de este navegador. Configura
+          Supabase para hablar con tus amigos.
+        </p>
+      )}
+      {room ? (
+        <Call room={room} onLeave={leave} />
+      ) : (
+        <main className="mx-auto flex min-h-[90dvh] max-w-xl flex-col justify-center px-6 py-12">
+          <h1 className="font-display text-4xl font-bold sm:text-5xl">Entra en la sala</h1>
+          <form onSubmit={join} className="mt-8 flex flex-col gap-3">
+            <label htmlFor="nick" className="font-semibold">
+              Tu apodo
+            </label>
+            <input
+              id="nick"
+              name="nick"
+              required
+              maxLength={24}
+              autoComplete="nickname"
+              ref={(input) => {
+                if (input && !input.value)
+                  input.value = localStorage.getItem(NICK_KEY) ?? "";
+              }}
+              className="rounded-lg border-2 border-chalk-dim bg-felt-deep px-4 py-3 text-xl"
+            />
+            <button
+              disabled={joining}
+              className="mt-3 rounded-full bg-lamp px-8 py-4 text-lg font-semibold text-felt-deep hover:bg-chalk disabled:opacity-60"
+            >
+              {joining ? "Abriendo el micro…" : "Entrar"}
+            </button>
+            <p role="alert" className="min-h-12 text-coral">
+              {error}
+            </p>
+          </form>
+        </main>
+      )}
+    </>
+  );
+}

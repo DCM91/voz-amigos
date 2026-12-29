@@ -1,36 +1,45 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Voz amigos
 
-## Getting Started
+Llamadas de voz en grupo desde el navegador. Se crea una sala, se pasa el link y listo.
 
-First, run the development server:
+- **Voz:** WebRTC, directa entre los participantes (malla). Pensado para unas 6-8 personas.
+- **Señalización:** Supabase Realtime (Broadcast y Presence). Solo pone en contacto a los navegadores.
+- **Web:** Next.js, Tailwind y Vercel.
 
-```bash
+## Probar en local
+
+```
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Sin Supabase funciona en modo local: solo conecta pestañas del mismo navegador. Usa auriculares para evitar el eco.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Conectar Supabase
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Crea un proyecto en Supabase. No hacen falta tablas.
+2. En Realtime > Settings, comprueba que se permite el acceso público a los canales.
+3. Copia `.env.example` como `.env.local` y rellena la URL y la clave **publishable**.
+   Nunca uses la clave `secret` ni `service_role`: estas variables son visibles en el navegador.
+4. Reinicia `npm run dev`.
 
-## Learn More
+El plan gratuito pausa los proyectos tras una semana sin uso; se reactivan desde el panel.
 
-To learn more about Next.js, take a look at the following resources:
+## Publicar en Vercel
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Sube el repositorio a GitHub e impórtalo en Vercel.
+2. Añade las dos variables de `.env.example` en Settings > Environment Variables.
+3. Despliega. Si cambias las variables, hay que volver a desplegar.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Límites conocidos
 
-## Deploy on Vercel
+- Quien tenga el link puede entrar en la sala.
+- Al ser conexión directa, los participantes pueden ver la IP de los demás.
+- Algunas redes impiden la conexión directa. Haría falta un servidor TURN en `ICE_SERVERS` (`src/lib/voice-room.ts`).
+- El navegador no permite pulsar para hablar con el juego en primer plano.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Código
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/lib/signaling.ts`: mensajes entre navegadores (Supabase o local).
+- `src/lib/voice-room.ts`: conexiones, audio y estado de la sala.
+- `src/components/`: entrada y pantalla de la llamada.

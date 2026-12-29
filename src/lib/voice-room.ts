@@ -1,0 +1,473 @@
+import {
+  openSignaling,
+  type SignalBody,
+  type Signaling,
+  type SignalMessage,
+} from "./signaling";
+
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] },
+];
+const HEARTBEAT_MS = 20_000;
+const RETRY_AFTER_MS = 15_000;
+// Los navegadores pueden frenar los temporizadores en segundo plano a uno por minuto.
+const GONE_AFTER_MS = 100_000;
+const LEVEL_MS = 80;
+const VOICE_BITRATE = 64_000;
+
+export type PeerStatus = "connecting" | "connected" | "failed";
+
+export interface PeerView {
+  id: string;
+  nick: string;
+  muted: boolean;
+  volume: number;
+  status: PeerStatus;
+}
+
+export interface RoomView {
+  selfId: string;
+  nick: string;
+  muted: boolean;
+  deafened: boolean;
+  online: boolean;
+  micLost: boolean;
+  micId: string;
+  peers: PeerView[];
+}
+
+interface Peer extends PeerView {
+  audio: HTMLAudioElement;
+  lastSeen: number;
+  attemptAt: number;
+  /** Ha perdido la señalización: si también cae la voz, se ha ido. */
+  gone: boolean;
+  session?: string;
+  pc?: RTCPeerConnection;
+  meter?: Meter;
+  /** Candidatos que llegan antes que la descripción remota. */
+  pending: RTCIceCandidateInit[];
+}
+
+interface Meter {
+  read(): number;
+  stop(): void;
+}
+
+function micConstraints(deviceId?: string): MediaStreamConstraints {
+  return {
+    audio: {
+      deviceId: deviceId ? { exact: deviceId } : undefined,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  };
+}
+
+/**
+ * Llamada en malla: una conexión directa con cada participante.
+ * En cada pareja, siempre inicia quien tiene el id menor, así nunca se cruzan ofertas.
+ * Reconectar es empezar una sesión nueva; los mensajes de sesiones viejas se ignoran.
+ */
+export class VoiceRoom {
+  private readonly selfId = crypto.randomUUID();
+  private readonly peers = new Map<string, Peer>();
+  private readonly listeners = new Set<() => void>();
+  private readonly levelTargets = new Map<string, HTMLElement>();
+  private readonly context = new AudioContext();
+  private readonly signaling: Signaling;
+  private readonly timers: ReturnType<typeof setInterval>[];
+  private selfMeter: Meter;
+  private muted = false;
+  private deafened = false;
+  private online = false;
+  private micLost = false;
+  private closed = false;
+  private view: RoomView;
+
+  static async join(roomId: string, nick: string): Promise<VoiceRoom> {
+    const mic = await navigator.mediaDevices.getUserMedia(micConstraints());
+    return new VoiceRoom(roomId, nick, mic);
+  }
+
+  private constructor(
+    roomId: string,
+    private readonly nick: string,
+    private mic: MediaStream,
+  ) {
+    this.selfMeter = this.createMeter(mic);
+    this.watchMic();
+    this.view = this.buildView();
+    this.signaling = openSignaling(roomId, this.selfId, {
+      onMessage: (message) => this.receive(message),
+      onOnline: (online) => {
+        if (this.closed) return;
+        this.online = online;
+        if (online) this.send({ type: "hello" });
+        this.emit();
+      },
+      onGone: (id) => this.markGone(id),
+    });
+    this.timers = [
+      setInterval(() => this.heartbeat(), HEARTBEAT_MS),
+      setInterval(() => this.paintLevels(), LEVEL_MS),
+    ];
+    window.addEventListener("pagehide", this.leave);
+  }
+
+  // --- Interfaz para React ---
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  getView = () => this.view;
+
+  /** El nivel de voz va directo al DOM para no renderizar React 12 veces por segundo. */
+  bindLevel(id: string, element: HTMLElement) {
+    this.levelTargets.set(id, element);
+    return () => void this.levelTargets.delete(id);
+  }
+
+  setMuted(muted: boolean) {
+    this.muted = muted;
+    if (!muted) this.setDeafenedOnly(false);
+    this.applyMute();
+  }
+
+  /** Dejar de oír a los demás también silencia el micro, para no hablar sin enterarse. */
+  setDeafened(deafened: boolean) {
+    this.setDeafenedOnly(deafened);
+    this.muted = deafened;
+    this.applyMute();
+  }
+
+  setVolume(id: string, volume: number) {
+    const peer = this.peers.get(id);
+    if (!peer) return;
+    peer.volume = volume;
+    peer.audio.volume = volume;
+    this.emit();
+  }
+
+  async setMic(deviceId: string) {
+    const mic = await navigator.mediaDevices.getUserMedia(micConstraints(deviceId));
+    if (this.closed) return mic.getTracks().forEach((track) => track.stop());
+    this.releaseMic();
+    this.mic = mic;
+    this.micLost = false;
+    this.selfMeter = this.createMeter(mic);
+    this.watchMic();
+    const [track] = mic.getAudioTracks();
+    track.enabled = !this.muted;
+    await Promise.all(
+      [...this.peers.values()].map((peer) =>
+        peer.pc?.getSenders()[0]?.replaceTrack(track),
+      ),
+    );
+    this.emit();
+  }
+
+  leave = () => {
+    if (this.closed) return;
+    this.send({ type: "bye" });
+    this.closed = true;
+    this.timers.forEach(clearInterval);
+    window.removeEventListener("pagehide", this.leave);
+    for (const id of [...this.peers.keys()]) this.removePeer(id);
+    this.releaseMic();
+    this.signaling.close();
+    void this.context.close();
+  };
+
+  // --- Señalización ---
+
+  private send(body: SignalBody, to?: string) {
+    this.signaling.send({
+      ...body,
+      to,
+      from: this.selfId,
+      nick: this.nick,
+      muted: this.muted,
+    });
+  }
+
+  private receive(message: SignalMessage) {
+    const { from } = message;
+    if (this.closed || from === this.selfId) return;
+    if (message.to && message.to !== this.selfId) return;
+    if (message.type === "bye") {
+      this.removePeer(from);
+      this.emit();
+      return;
+    }
+
+    const known = this.peers.get(from);
+    const peer = known ?? this.addPeer(from);
+    peer.nick = String(message.nick).slice(0, 24);
+    peer.muted = Boolean(message.muted);
+    peer.lastSeen = Date.now();
+    peer.gone = false;
+
+    switch (message.type) {
+      case "hello":
+        if (!known) this.startCall(peer);
+        break;
+      case "call-me":
+        if (this.isInitiator(peer)) this.startCall(peer);
+        break;
+      case "offer":
+        this.run(peer, this.acceptOffer(peer, message.session, message.sdp));
+        break;
+      case "answer":
+        if (message.session === peer.session)
+          this.run(peer, this.acceptDescription(peer, "answer", message.sdp));
+        break;
+      case "candidate":
+        if (message.session !== peer.session) break;
+        if (peer.pc?.remoteDescription)
+          this.run(peer, peer.pc.addIceCandidate(message.candidate));
+        else peer.pending.push(message.candidate);
+        break;
+    }
+    this.emit();
+  }
+
+  private markGone(id: string) {
+    const peer = this.peers.get(id);
+    if (this.closed || !peer) return;
+    peer.gone = true;
+    if (peer.status !== "connected") this.removePeer(id);
+    this.emit();
+  }
+
+  private heartbeat() {
+    this.send({ type: "hello" });
+    const now = Date.now();
+    for (const peer of [...this.peers.values()]) {
+      if (peer.status === "connected") continue;
+      if (now - peer.lastSeen > GONE_AFTER_MS) this.removePeer(peer.id);
+      else if (now - peer.attemptAt > RETRY_AFTER_MS) this.startCall(peer);
+    }
+    this.emit();
+  }
+
+  // --- Conexiones ---
+
+  private isInitiator(peer: Peer) {
+    return this.selfId < peer.id;
+  }
+
+  private addPeer(id: string): Peer {
+    const audio = new Audio();
+    audio.autoplay = true;
+    audio.muted = this.deafened;
+    const peer: Peer = {
+      id,
+      nick: "",
+      muted: false,
+      volume: 1,
+      status: "connecting",
+      audio,
+      lastSeen: Date.now(),
+      attemptAt: 0,
+      gone: false,
+      pending: [],
+    };
+    this.peers.set(id, peer);
+    return peer;
+  }
+
+  private startCall(peer: Peer) {
+    peer.attemptAt = Date.now();
+    if (this.isInitiator(peer)) this.run(peer, this.makeOffer(peer));
+    else this.send({ type: "call-me" }, peer.id);
+  }
+
+  private async makeOffer(peer: Peer) {
+    const session = crypto.randomUUID();
+    const pc = this.openConnection(peer, session);
+    await pc.setLocalDescription(await pc.createOffer());
+    if (peer.session !== session) return;
+    this.send({ type: "offer", session, sdp: pc.localDescription!.sdp }, peer.id);
+  }
+
+  private async acceptOffer(peer: Peer, session: string, sdp: string) {
+    peer.attemptAt = Date.now();
+    const pc = this.openConnection(peer, session);
+    await this.acceptDescription(peer, "offer", sdp);
+    await pc.setLocalDescription(await pc.createAnswer());
+    if (peer.session !== session) return;
+    this.send({ type: "answer", session, sdp: pc.localDescription!.sdp }, peer.id);
+  }
+
+  private async acceptDescription(peer: Peer, type: "offer" | "answer", sdp: string) {
+    const { pc } = peer;
+    if (!pc) return;
+    await pc.setRemoteDescription({ type, sdp });
+    if (peer.pc !== pc) return;
+    const pending = peer.pending.splice(0);
+    await Promise.all(pending.map((candidate) => pc.addIceCandidate(candidate)));
+  }
+
+  private openConnection(peer: Peer, session: string) {
+    this.closeConnection(peer);
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    peer.pc = pc;
+    peer.session = session;
+    peer.status = "connecting";
+
+    const sender = pc.addTrack(this.mic.getAudioTracks()[0], this.mic);
+
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate)
+        this.send(
+          { type: "candidate", session, candidate: candidate.toJSON() },
+          peer.id,
+        );
+    };
+    pc.ontrack = ({ track }) => {
+      const stream = new MediaStream([track]);
+      peer.audio.srcObject = stream;
+      void peer.audio.play().catch(() => {});
+      peer.meter?.stop();
+      peer.meter = this.createMeter(stream);
+    };
+    pc.onconnectionstatechange = () => {
+      if (peer.pc !== pc) return;
+      if (pc.connectionState === "connected") {
+        peer.status = "connected";
+        void this.raiseBitrate(sender);
+      } else if (peer.gone) {
+        this.removePeer(peer.id);
+      } else if (pc.connectionState === "failed") {
+        // El siguiente latido lo vuelve a intentar.
+        peer.status = "failed";
+      } else {
+        peer.status = "connecting";
+      }
+      this.emit();
+    };
+    return pc;
+  }
+
+  private async raiseBitrate(sender: RTCRtpSender) {
+    const parameters = sender.getParameters();
+    if (!parameters.encodings?.length) return;
+    parameters.encodings[0].maxBitrate = VOICE_BITRATE;
+    await sender.setParameters(parameters).catch(() => {});
+  }
+
+  /** Un fallo de negociación marca al participante; el latido reintentará. */
+  private run(peer: Peer, task: Promise<unknown>) {
+    const { session } = peer;
+    task.catch((error) => {
+      if (this.closed || peer.session !== session) return;
+      console.error("No se pudo conectar con un participante", error);
+      if (peer.status !== "connected") peer.status = "failed";
+      this.emit();
+    });
+  }
+
+  private closeConnection(peer: Peer) {
+    peer.pc?.close();
+    peer.meter?.stop();
+    peer.audio.srcObject = null;
+    peer.pc = undefined;
+    peer.meter = undefined;
+    peer.session = undefined;
+    peer.pending = [];
+  }
+
+  private removePeer(id: string) {
+    const peer = this.peers.get(id);
+    if (!peer) return;
+    this.closeConnection(peer);
+    this.peers.delete(id);
+  }
+
+  // --- Audio ---
+
+  private setDeafenedOnly(deafened: boolean) {
+    this.deafened = deafened;
+    for (const peer of this.peers.values()) peer.audio.muted = deafened;
+  }
+
+  private applyMute() {
+    for (const track of this.mic.getAudioTracks()) track.enabled = !this.muted;
+    this.send({ type: "hello" });
+    this.emit();
+  }
+
+  private watchMic() {
+    this.mic.getAudioTracks()[0].onended = () => {
+      this.micLost = true;
+      this.emit();
+    };
+  }
+
+  private releaseMic() {
+    this.selfMeter.stop();
+    for (const track of this.mic.getTracks()) {
+      track.onended = null;
+      track.stop();
+    }
+  }
+
+  private createMeter(stream: MediaStream): Meter {
+    const source = this.context.createMediaStreamSource(stream);
+    const analyser = this.context.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    return {
+      read() {
+        analyser.getFloatTimeDomainData(samples);
+        let sum = 0;
+        for (const sample of samples) sum += sample * sample;
+        const decibels = 10 * Math.log10(sum / samples.length + 1e-10);
+        // De -50 dB (silencio) a -15 dB (voz fuerte).
+        return Math.min(1, Math.max(0, (decibels + 50) / 35));
+      },
+      stop: () => source.disconnect(),
+    };
+  }
+
+  private paintLevels() {
+    for (const [id, element] of this.levelTargets) {
+      const meter = id === this.selfId ? this.selfMeter : this.peers.get(id)?.meter;
+      const level = meter?.read() ?? 0;
+      element.style.setProperty("--level", level.toFixed(2));
+      element.toggleAttribute("data-speaking", level > 0.2);
+    }
+  }
+
+  // --- Estado ---
+
+  private buildView(): RoomView {
+    return {
+      selfId: this.selfId,
+      nick: this.nick,
+      muted: this.muted,
+      deafened: this.deafened,
+      online: this.online,
+      micLost: this.micLost,
+      micId: this.mic.getAudioTracks()[0]?.getSettings().deviceId ?? "",
+      peers: [...this.peers.values()].map(({ id, nick, muted, volume, status }) => ({
+        id,
+        nick,
+        muted,
+        volume,
+        status,
+      })),
+    };
+  }
+
+  private emit() {
+    if (this.closed) return;
+    this.view = this.buildView();
+    this.listeners.forEach((listener) => listener());
+  }
+}
