@@ -13,6 +13,9 @@ const RETRY_AFTER_MS = 15_000;
 // Los navegadores pueden frenar los temporizadores en segundo plano a uno por minuto.
 const GONE_AFTER_MS = 100_000;
 const LEVEL_MS = 80;
+const PING_MS = 3_000;
+// WebRTC usa 20 ms por paquete. Con 10 la voz llega unos 13 ms antes.
+const PACKET_MS = 10;
 const VOICE_BITRATE = 64_000;
 
 export type PeerStatus = "connecting" | "connected" | "failed";
@@ -22,7 +25,11 @@ export interface PeerView {
   nick: string;
   muted: boolean;
   volume: number;
+  /** Silenciado solo para mí: los demás le siguen oyendo. */
+  silenced: boolean;
   status: PeerStatus;
+  /** Ida y vuelta por la red, en ms. */
+  ping?: number;
 }
 
 export interface RoomView {
@@ -112,6 +119,7 @@ export class VoiceRoom {
     this.timers = [
       setInterval(() => this.heartbeat(), HEARTBEAT_MS),
       setInterval(() => this.paintLevels(), LEVEL_MS),
+      setInterval(() => void this.measurePings(), PING_MS),
     ];
     window.addEventListener("pagehide", this.leave);
   }
@@ -149,6 +157,17 @@ export class VoiceRoom {
     if (!peer) return;
     peer.volume = volume;
     peer.audio.volume = volume;
+    // Mover el volumen de alguien silenciado es querer oírle.
+    peer.silenced = false;
+    this.applyOutput(peer);
+    this.emit();
+  }
+
+  setSilenced(id: string, silenced: boolean) {
+    const peer = this.peers.get(id);
+    if (!peer) return;
+    peer.silenced = silenced;
+    this.applyOutput(peer);
     this.emit();
   }
 
@@ -269,6 +288,7 @@ export class VoiceRoom {
       nick: "",
       muted: false,
       volume: 1,
+      silenced: false,
       status: "connecting",
       audio,
       lastSeen: Date.now(),
@@ -306,7 +326,8 @@ export class VoiceRoom {
   private async acceptDescription(peer: Peer, type: "offer" | "answer", sdp: string) {
     const { pc } = peer;
     if (!pc) return;
-    await pc.setRemoteDescription({ type, sdp });
+    // Cada lado envía con la duración de paquete que le pide la descripción del otro.
+    await pc.setRemoteDescription({ type, sdp: `${sdp}a=ptime:${PACKET_MS}\r\n` });
     if (peer.pc !== pc) return;
     const pending = peer.pending.splice(0);
     await Promise.all(pending.map((candidate) => pc.addIceCandidate(candidate)));
@@ -318,6 +339,7 @@ export class VoiceRoom {
     peer.pc = pc;
     peer.session = session;
     peer.status = "connecting";
+    peer.ping = undefined;
 
     const sender = pc.addTrack(this.mic.getAudioTracks()[0], this.mic);
 
@@ -351,6 +373,23 @@ export class VoiceRoom {
       this.emit();
     };
     return pc;
+  }
+
+  private async measurePings() {
+    await Promise.all(
+      [...this.peers.values()].map(async (peer) => {
+        const { pc } = peer;
+        if (!pc || peer.status !== "connected") return;
+        const stats = await pc.getStats();
+        if (peer.pc !== pc) return;
+        stats.forEach((entry) => {
+          if (entry.type !== "candidate-pair" || !entry.nominated) return;
+          if (entry.currentRoundTripTime === undefined) return;
+          peer.ping = Math.max(1, Math.round(entry.currentRoundTripTime * 1000));
+        });
+      }),
+    );
+    this.emit();
   }
 
   private async raiseBitrate(sender: RTCRtpSender) {
@@ -392,7 +431,11 @@ export class VoiceRoom {
 
   private setDeafenedOnly(deafened: boolean) {
     this.deafened = deafened;
-    for (const peer of this.peers.values()) peer.audio.muted = deafened;
+    for (const peer of this.peers.values()) this.applyOutput(peer);
+  }
+
+  private applyOutput(peer: Peer) {
+    peer.audio.muted = this.deafened || peer.silenced;
   }
 
   private applyMute() {
@@ -455,12 +498,14 @@ export class VoiceRoom {
       online: this.online,
       micLost: this.micLost,
       micId: this.mic.getAudioTracks()[0]?.getSettings().deviceId ?? "",
-      peers: [...this.peers.values()].map(({ id, nick, muted, volume, status }) => ({
+      peers: [...this.peers.values()].map(({ id, nick, muted, volume, silenced, status, ping }) => ({
         id,
         nick,
         muted,
         volume,
+        silenced,
         status,
+        ping,
       })),
     };
   }

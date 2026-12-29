@@ -103,18 +103,31 @@ function VoiceName({ room, id, nick }: { room: VoiceRoom; id: string; nick: stri
 function peerNote(peer: PeerView) {
   if (peer.status === "failed") return "No se pudo conectar. Reintentando…";
   if (peer.status === "connecting") return "Conectando…";
-  return peer.muted ? "Micro silenciado" : "Conectado";
+  const state = peer.silenced
+    ? "Silenciado solo para ti"
+    : peer.muted
+      ? "Micro silenciado"
+      : "Conectado";
+  return peer.ping === undefined ? state : `${state}, ${peer.ping} ms`;
 }
 
 function PeerLane({ room, peer }: { room: VoiceRoom; peer: PeerView }) {
   return (
-    <li className="grid items-center gap-x-8 gap-y-2 py-4 sm:grid-cols-[1fr_12rem]">
+    <li className="grid items-center gap-x-8 gap-y-2 py-4 sm:grid-cols-[1fr_9rem_12rem]">
       <div className="min-w-0">
         <VoiceName room={room} id={peer.id} nick={peer.nick} />
         <p className={`mt-1 ${peer.status === "failed" ? "text-coral" : "text-chalk-dim"}`}>
           {peerNote(peer)}
         </p>
       </div>
+      <ToggleButton
+        pressed={peer.silenced}
+        onClick={() => room.setSilenced(peer.id, !peer.silenced)}
+        label="Silenciar"
+        pressedLabel="Volver a oír"
+        target={peer.nick}
+        compact
+      />
       <label className="flex flex-col gap-1 text-sm text-chalk-dim">
         Volumen {Math.round(peer.volume * 100)}%
         <input
@@ -136,18 +149,25 @@ function ToggleButton(props: {
   onClick: () => void;
   label: string;
   pressedLabel: string;
+  /** A quién afecta, para lectores de pantalla. */
+  target?: string;
+  compact?: boolean;
 }) {
+  const text = props.pressed ? props.pressedLabel : props.label;
   return (
     <button
       type="button"
       onClick={props.onClick}
-      className={`rounded-full px-6 py-3 font-semibold ${
+      aria-label={props.target && `${text} a ${props.target}`}
+      className={`rounded-full font-semibold ${
+        props.compact ? "justify-self-start px-4 py-2 text-sm" : "px-6 py-3"
+      } ${
         props.pressed
           ? "bg-chalk text-felt-deep"
           : "bg-felt-raised hover:bg-felt-deep"
       }`}
     >
-      {props.pressed ? props.pressedLabel : props.label}
+      {text}
     </button>
   );
 }
