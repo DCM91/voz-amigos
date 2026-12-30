@@ -771,3 +771,78 @@ test("Chrome y Firefox se ven la pantalla", async ({ browser }) => {
     await other.close();
   }
 });
+
+/** Pulsa el botón de WhatsApp sin llegar a cargarlo y devuelve el enlace que abre. */
+async function shareByWhatsApp(page: Page) {
+  const context = page.context();
+  await context.route(/^https:\/\/([^/]+\.)?(wa\.me|whatsapp\.com)\//, (route) =>
+    route.fulfill({ contentType: "text/html", body: "WhatsApp de mentira" }),
+  );
+  const opened = context.waitForEvent("page");
+  await page.getByRole("link", { name: /^Compartir por WhatsApp/ }).click();
+  const tab = await opened;
+  await tab.waitForURL(/^https:\/\/wa\.me\//);
+  await expect(tab.getByText("WhatsApp de mentira")).toBeVisible();
+  expect(await tab.evaluate(() => [window.opener, document.referrer])).toEqual([null, ""]);
+  return new URL(tab.url());
+}
+
+test("compartir por WhatsApp lleva el link y no corta la llamada", async ({ browser }) => {
+  const room = newRoom();
+  const dani = await enter(browser, room, "Dani");
+  await enter(browser, room, "Marta");
+  await count(dani, 2);
+  await expect.poll(async () => (await energy(dani)).some((e) => e > 0)).toBe(true);
+  const link = dani.url();
+
+  const shared = await shareByWhatsApp(dani);
+  expect(shared.origin + shared.pathname).toBe("https://wa.me/");
+  expect([...shared.searchParams.keys()]).toEqual(["text"]);
+  expect(shared.searchParams.get("text")).toBe(
+    `Entra a hablar en mi sala de Voz Amego:\n${link}`,
+  );
+
+  expect(dani.url()).toBe(link);
+  await count(dani, 2);
+  expect((await mics(dani)).at(-1)).toEqual({ enabled: true, readyState: "live" });
+  const [before] = await energy(dani);
+  await expect.poll(async () => (await energy(dani))[0]).toBeGreaterThan(before);
+});
+
+test("en una sala privada, WhatsApp avisa de la contraseña sin incluirla", async ({ browser }) => {
+  const page = await newPage(browser);
+  await page.goto("/");
+  const isPrivate = page.getByRole("radio", { name: /^Privada/ });
+  await expect
+    .poll(() => isPrivate.evaluate((e) => Object.keys(e).some((k) => k.startsWith("__react"))))
+    .toBe(true);
+  await isPrivate.check();
+  await page.getByLabel("Contraseña", { exact: true }).fill("Zorro&verde=9");
+  await button(page, "Crear sala").click();
+  await expect(page).toHaveURL(/\/sala\/[0-9a-f]{32}-[0-9a-f]{4}$/);
+  await fillAndEnter(page, "Dani");
+  await count(page, 1);
+
+  const shared = await shareByWhatsApp(page);
+  const text = shared.searchParams.get("text");
+  expect(text).toContain("Necesitas una contraseña");
+  expect(text?.endsWith(`\n${page.url()}`)).toBe(true);
+  expect(decodeURIComponent(shared.href)).not.toMatch(/zorro|verde/i);
+  await count(page, 1);
+});
+
+test("el botón de WhatsApp cabe en móvil y se ve al enfocarlo", async ({ browser }) => {
+  const page = await enter(browser, newRoom(), "Dani");
+  await page.setViewportSize({ width: 375, height: 760 });
+  const share = page.getByRole("link", { name: /^Compartir por WhatsApp/ });
+  await expect(share).toBeInViewport({ ratio: 1 });
+  await expect(button(page, "Copiar link")).toBeInViewport({ ratio: 1 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBe(true);
+
+  await button(page, "Copiar link").focus();
+  await page.keyboard.press("Tab");
+  await expect(share).toBeFocused();
+  await expect(share).toHaveCSS("outline-style", "solid");
+});
