@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PeerView, VoiceRoom } from "@/lib/voice-room";
 import { ScreenNotices, ScreenStage, ShareButton } from "./screen";
+import { ShareWhatsApp } from "./share-whatsapp";
 
 export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => void }) {
   const { room, locked, onLeave } = props;
@@ -28,13 +29,16 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
             ? "Estás solo en la sala"
             : `${view.peers.length + 1} en la sala`}
         </h1>
-        <button
-          type="button"
-          onClick={copyLink}
-          className="rounded-full bg-lamp px-5 py-2.5 font-semibold text-felt-deep hover:bg-chalk"
-        >
-          <span aria-live="polite">{copied ? "Link copiado" : "Copiar link"}</span>
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={copyLink}
+            className="rounded-full bg-lamp px-5 py-2.5 font-semibold text-felt-deep hover:bg-chalk"
+          >
+            <span aria-live="polite">{copied ? "Link copiado" : "Copiar link"}</span>
+          </button>
+          <ShareWhatsApp link={location.href} locked={locked} />
+        </div>
       </header>
 
       <div className="px-6 md:px-10">

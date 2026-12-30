@@ -3,6 +3,7 @@
 Llamadas de voz en grupo desde el navegador. Se crea una sala, se pasa el link y listo.
 
 - **Salas:** públicas (basta el link) o privadas (link y contraseña).
+- **Invitar:** se copia el link o se comparte por WhatsApp, en la app o en WhatsApp Web. El mensaje nunca incluye la contraseña.
 - **Voz:** WebRTC, directa entre los participantes (malla). Máximo 8 personas por sala.
 - **Pantalla:** hasta 1080p y 60 fps, en conexiones aparte de la voz. Solo se envía a quien pulsa "Ver pantalla".
 - **Señalización:** Supabase Realtime (Broadcast y Presence). Solo pone en contacto a los navegadores.
