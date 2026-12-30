@@ -1,4 +1,5 @@
 import { saveCall, type Speaker } from "./call-log";
+import { Chat, type ChatMessage } from "./chat";
 import { ICE_SERVERS } from "./ice";
 import { ScreenShare, type ScreenView } from "./screen-share";
 import {
@@ -51,6 +52,7 @@ export interface RoomView {
   blocked: boolean;
   micId: string;
   screen: ScreenView;
+  chat: ChatMessage[];
   peers: PeerView[];
 }
 
@@ -105,6 +107,14 @@ function micConstraints(deviceId?: string): MediaStreamConstraints {
   };
 }
 
+/** Pide al otro lado la duración de paquete de la voz. El chat va en otra sección del SDP. */
+function withPacketTime(sdp: string) {
+  return sdp
+    .split(/^(?=m=)/m)
+    .map((part) => (part.startsWith("m=audio") ? `${part}a=ptime:${PACKET_MS}\r\n` : part))
+    .join("");
+}
+
 /**
  * Llamada en malla: una conexión directa con cada participante.
  * En cada pareja, siempre inicia quien tiene el id menor, así nunca se cruzan ofertas.
@@ -119,6 +129,7 @@ export class VoiceRoom {
       this.emit();
     },
   });
+  readonly chat: Chat;
   private readonly selfId = crypto.randomUUID();
   private readonly peers = new Map<string, Peer>();
   private readonly listeners = new Set<() => void>();
@@ -159,6 +170,11 @@ export class VoiceRoom {
     private readonly onFull: () => void,
   ) {
     this.self = { nick, self: true, together: 0, talking: 0 };
+    this.chat = new Chat({
+      nick,
+      people: () => [...this.peers.values()],
+      changed: () => this.emit(),
+    });
     this.selfMeter = this.createMeter(mic);
     this.watchMic();
     this.view = this.buildView();
@@ -414,7 +430,7 @@ export class VoiceRoom {
     const { pc } = peer;
     if (!pc) return;
     // Cada lado envía con la duración de paquete que le pide la descripción del otro.
-    await pc.setRemoteDescription({ type, sdp: `${sdp}a=ptime:${PACKET_MS}\r\n` });
+    await pc.setRemoteDescription({ type, sdp: withPacketTime(sdp) });
     if (peer.pc !== pc) return;
     const pending = peer.pending.splice(0);
     await Promise.all(pending.map((candidate) => pc.addIceCandidate(candidate)));
@@ -429,6 +445,7 @@ export class VoiceRoom {
     peer.ping = undefined;
 
     const sender = pc.addTrack(this.mic.getAudioTracks()[0], this.mic);
+    this.chat.connect(peer.id, pc);
 
     pc.onicecandidate = ({ candidate }) => {
       if (candidate)
@@ -499,6 +516,7 @@ export class VoiceRoom {
   }
 
   private closeConnection(peer: Peer) {
+    this.chat.disconnect(peer.id);
     peer.pc?.close();
     peer.meter?.stop();
     peer.audio.srcObject = null;
@@ -625,6 +643,7 @@ export class VoiceRoom {
       blocked: this.blocked,
       micId: this.mic.getAudioTracks()[0]?.getSettings().deviceId ?? "",
       screen: this.screen.getView(),
+      chat: this.chat.getView(),
       peers: [...this.peers.values()].map(
         ({ id, nick, muted, sharing, volume, silenced, status, ping }) => ({
           id,

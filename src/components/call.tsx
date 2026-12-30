@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PeerView, VoiceRoom } from "@/lib/voice-room";
+import { ChatButton, ChatPanel, useChatPanel } from "./chat";
 import { ScreenNotices, ScreenStage, ShareButton } from "./screen";
 
 export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => void }) {
   const { room, locked, onLeave } = props;
   const view = useSyncExternalStore(room.subscribe, room.getView, room.getView);
   const [copied, setCopied] = useState(false);
+  const chat = useChatPanel(view.chat);
   const watched = view.peers.find((peer) => peer.id === view.screen.watching);
 
   async function copyLink() {
@@ -89,23 +91,26 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
         </div>
       )}
 
-      <aside
-        aria-label="Participantes"
-        className="flex-1 px-3 py-6 md:sticky md:top-0 md:col-start-2 md:row-span-4 md:row-start-1 md:h-dvh md:overflow-y-auto md:bg-felt-deep md:py-8"
-      >
-        <h2 className="px-3 pb-3 font-semibold">Participantes</h2>
-        <ul className="flex flex-col gap-1">
-          <li className="px-3 py-2">
-            <PanelName room={room} id={view.selfId} nick={view.nick} />
-            <p className="text-sm text-chalk-dim">
-              {view.muted ? "Tú, con el micro silenciado" : "Tú"}
-            </p>
-          </li>
-          {view.peers.map((peer) => (
-            <PeerRow key={peer.id} room={room} peer={peer} />
-          ))}
-        </ul>
-      </aside>
+      <div className="flex-1 md:sticky md:top-0 md:col-start-2 md:row-span-4 md:row-start-1 md:flex md:h-dvh md:flex-col md:bg-felt-deep">
+        <aside
+          aria-label="Participantes"
+          className={`px-3 py-6 md:overflow-y-auto md:py-8 ${chat.open ? "md:max-h-1/3 md:shrink-0" : ""}`}
+        >
+          <h2 className="px-3 pb-3 font-semibold">Participantes</h2>
+          <ul className="flex flex-col gap-1">
+            <li className="px-3 py-2">
+              <PanelName room={room} id={view.selfId} nick={view.nick} />
+              <p className="text-sm text-chalk-dim">
+                {view.muted ? "Tú, con el micro silenciado" : "Tú"}
+              </p>
+            </li>
+            {view.peers.map((peer) => (
+              <PeerRow key={peer.id} room={room} peer={peer} />
+            ))}
+          </ul>
+        </aside>
+        <ChatPanel room={room} view={view} open={chat.open} onClose={chat.close} />
+      </div>
 
       <footer className="sticky bottom-0 flex flex-wrap items-center gap-3 bg-felt px-6 py-5 md:row-start-4 md:px-10">
         <ToggleButton
@@ -121,6 +126,12 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
           pressedLabel="Volver a oír"
         />
         <ShareButton room={room} sharing={view.screen.sharing} />
+        <ChatButton
+          open={chat.open}
+          unread={chat.unread}
+          button={chat.button}
+          onClick={chat.toggle}
+        />
         <MicPicker room={room} micId={view.micId} />
         <button
           type="button"
