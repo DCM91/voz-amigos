@@ -5,6 +5,7 @@ import {
   firefox,
   test,
   type Browser,
+  type BrowserContext,
   type Page,
 } from "@playwright/test";
 
@@ -73,9 +74,16 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 const openControls = (page: Page, nick: string) =>
   page.locator("summary", { hasText: nick }).click();
 
+// Playwright no los cierra solo: sus micros se acumulan hasta que Chrome no abre ninguno más.
+const contexts: BrowserContext[] = [];
+test.afterEach(async () => {
+  await Promise.all(contexts.splice(0).map((context) => context.close()));
+});
+
 /** Cada participante usa su propio contexto, como si fuera otro ordenador. */
 async function newPage(browser: Browser) {
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  contexts.push(context);
   const page = await context.newPage();
   await page.addInitScript(spy);
   return page;
