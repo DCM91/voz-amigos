@@ -25,7 +25,7 @@ export function CreateRoom() {
   }
 
   return (
-    <form onSubmit={create} className="flex max-w-xl flex-col items-start gap-5">
+    <form onSubmit={create} className="flex w-full max-w-xl flex-col items-start gap-5">
       <fieldset className="grid w-full gap-3 sm:grid-cols-2">
         <legend className="sr-only">Tipo de sala</legend>
         {KINDS.map(({ id, label, help }) => (
@@ -74,7 +74,7 @@ export function CreateRoom() {
           </p>
         </div>
       )}
-      <button className="rounded-full bg-lamp px-8 py-4 text-lg font-semibold text-felt-deep hover:bg-chalk">
+      <button className="rounded-full bg-lamp px-8 py-4 text-lg max-sm:w-full font-semibold text-felt-deep hover:bg-chalk">
         Crear sala
       </button>
     </form>

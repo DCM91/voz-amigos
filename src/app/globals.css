@@ -6,6 +6,7 @@
   --color-felt-deep: #0a2f2b;
   --color-felt-raised: #1a554d;
   --color-felt-lit: #22675d;
+  --color-night: #04110f;
   --color-chalk: #eef3e6;
   --color-chalk-dim: #a9c6ba;
   --color-lamp: #ffc93c;
@@ -188,6 +189,42 @@
 @keyframes speak {
   from {
     font-stretch: 60%;
+  }
+}
+
+/* Portada: un mando a oscuras. En móvil la foto cede alto para que "Crear sala" se vea sin bajar. */
+.home {
+  --gap: clamp(4.5rem, 100svh - 38.5rem, 17rem);
+}
+
+.home-photo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: 100%;
+  height: calc(var(--gap) + 10rem);
+  object-fit: cover;
+  object-position: 20% 30%;
+  mask: linear-gradient(#000 45%, transparent);
+}
+
+/* En PC ocupa la izquierda y se apaga hacia el texto, que empieza donde acaba el mando. */
+@media (width >= 64rem) {
+  .home-photo {
+    width: 70%;
+    height: 100svh;
+    object-position: 73% 40%;
+    mask:
+      linear-gradient(
+        90deg,
+        #000 66%,
+        rgb(0 0 0 / 0.36) 78%,
+        rgb(0 0 0 / 0.14) 90%,
+        transparent
+      ),
+      linear-gradient(#000 80%, transparent);
+    mask-composite: intersect;
   }
 }
 
