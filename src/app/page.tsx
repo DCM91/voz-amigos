@@ -1,3 +1,4 @@
+import { CallHistory } from "@/components/call-history";
 import { CreateRoomButton } from "@/components/create-room-button";
 
 export default function Home() {
@@ -11,6 +12,7 @@ export default function Home() {
         cuenta y sin instalar nada.
       </p>
       <CreateRoomButton />
+      <CallHistory />
     </main>
   );
 }

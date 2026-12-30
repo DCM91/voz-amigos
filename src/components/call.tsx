@@ -18,8 +18,8 @@ export function Call({ room, onLeave }: { room: VoiceRoom; onLeave: () => void }
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-5xl flex-col px-6 pt-8">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    <main className="flex min-h-dvh flex-col md:grid md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[auto_auto_1fr_auto]">
+      <header className="flex flex-wrap items-center justify-between gap-4 px-6 pt-8 md:px-10">
         <h1 className="text-lg text-chalk-dim">
           {view.peers.length === 0
             ? "Estás solo en la sala"
@@ -34,7 +34,7 @@ export function Call({ room, onLeave }: { room: VoiceRoom; onLeave: () => void }
         </button>
       </header>
 
-      <div role="status">
+      <div role="status" className="px-6 md:px-10">
         {!view.online && (
           <p className="mt-4 text-coral">
             Sin conexión con la sala. Reintentando; las llamadas ya abiertas siguen.
@@ -54,24 +54,42 @@ export function Call({ room, onLeave }: { room: VoiceRoom; onLeave: () => void }
         )}
       </div>
 
-      <ul className="flex flex-1 flex-col justify-center py-10">
-        <li className="py-4">
+      {view.peers.length === 0 ? (
+        <p className="self-center px-6 py-10 text-lg text-chalk-dim md:px-10">
+          Copia el link y pásaselo a tu grupo. Aparecerán aquí al entrar.
+        </p>
+      ) : (
+        // El panel ya da esta información; aquí solo se ve quién habla.
+        <div
+          aria-hidden="true"
+          className="hidden min-w-0 flex-col justify-center gap-6 px-10 py-10 md:flex"
+        >
           <VoiceName room={room} id={view.selfId} nick={view.nick} />
-          <p className="mt-1 text-chalk-dim">
-            {view.muted ? "Tú, con el micro silenciado" : "Tú"}
-          </p>
-        </li>
-        {view.peers.map((peer) => (
-          <PeerLane key={peer.id} room={room} peer={peer} />
-        ))}
-        {view.peers.length === 0 && (
-          <li className="py-4 text-lg text-chalk-dim">
-            Copia el link y pásaselo a tu grupo. Aparecerán aquí al entrar.
-          </li>
-        )}
-      </ul>
+          {view.peers.map((peer) => (
+            <VoiceName key={peer.id} room={room} id={peer.id} nick={peer.nick} />
+          ))}
+        </div>
+      )}
 
-      <footer className="sticky bottom-0 -mx-6 flex flex-wrap items-center gap-3 bg-felt px-6 py-5">
+      <aside
+        aria-label="Participantes"
+        className="flex-1 px-3 py-6 md:sticky md:top-0 md:col-start-2 md:row-span-4 md:row-start-1 md:h-dvh md:overflow-y-auto md:bg-felt-deep md:py-8"
+      >
+        <h2 className="px-3 pb-3 font-semibold">Participantes</h2>
+        <ul className="flex flex-col gap-1">
+          <li className="px-3 py-2">
+            <PanelName room={room} id={view.selfId} nick={view.nick} />
+            <p className="text-sm text-chalk-dim">
+              {view.muted ? "Tú, con el micro silenciado" : "Tú"}
+            </p>
+          </li>
+          {view.peers.map((peer) => (
+            <PeerRow key={peer.id} room={room} peer={peer} />
+          ))}
+        </ul>
+      </aside>
+
+      <footer className="sticky bottom-0 flex flex-wrap items-center gap-3 bg-felt px-6 py-5 md:row-start-4 md:px-10">
         <ToggleButton
           pressed={view.muted}
           onClick={() => room.setMuted(!view.muted)}
@@ -97,13 +115,33 @@ export function Call({ room, onLeave }: { room: VoiceRoom; onLeave: () => void }
   );
 }
 
-function VoiceName({ room, id, nick }: { room: VoiceRoom; id: string; nick: string }) {
-  const ref = useRef<HTMLHeadingElement>(null);
+function useLevel<T extends HTMLElement>(room: VoiceRoom, id: string) {
+  const ref = useRef<T>(null);
   useEffect(() => room.bindLevel(id, ref.current!), [room, id]);
+  return ref;
+}
+
+interface NameProps {
+  room: VoiceRoom;
+  id: string;
+  nick: string;
+}
+
+function VoiceName({ room, id, nick }: NameProps) {
+  const ref = useLevel<HTMLParagraphElement>(room, id);
   return (
-    <h2 ref={ref} className="voice-name truncate text-4xl leading-tight sm:text-6xl">
+    <p ref={ref} className="voice-name truncate text-5xl leading-tight lg:text-6xl">
       {nick}
-    </h2>
+    </p>
+  );
+}
+
+function PanelName({ room, id, nick }: NameProps) {
+  const ref = useLevel<HTMLSpanElement>(room, id);
+  return (
+    <span ref={ref} className="block truncate text-lg font-semibold data-speaking:text-lamp">
+      {nick}
+    </span>
   );
 }
 
@@ -125,38 +163,56 @@ function canSetVolume() {
   return audio.volume === 0.5;
 }
 
-function PeerLane({ room, peer }: { room: VoiceRoom; peer: PeerView }) {
+/** Un clic en la fila abre sus controles; al compartir `name`, solo hay una abierta. */
+function PeerRow({ room, peer }: { room: VoiceRoom; peer: PeerView }) {
   const [adjustable] = useState(canSetVolume);
   return (
-    <li className="grid items-center gap-x-8 gap-y-2 py-4 sm:grid-cols-[1fr_9rem_12rem]">
-      <div className="min-w-0">
-        <VoiceName room={room} id={peer.id} nick={peer.nick} />
-        <p className={`mt-1 ${peer.status === "failed" ? "text-coral" : "text-chalk-dim"}`}>
-          {peerNote(peer)}
-        </p>
-      </div>
-      <ToggleButton
-        pressed={peer.silenced}
-        onClick={() => room.setSilenced(peer.id, !peer.silenced)}
-        label="Silenciar"
-        pressedLabel="Volver a oír"
-        target={peer.nick}
-        compact
-      />
-      {adjustable && (
-        <label className="flex flex-col gap-1 text-sm text-chalk-dim">
-          Volumen {Math.round(peer.volume * 100)}%
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={peer.volume}
-            aria-label={`Volumen de ${peer.nick}`}
-            onChange={(event) => room.setVolume(peer.id, event.target.valueAsNumber)}
-          />
-        </label>
-      )}
+    <li>
+      <details name="participante" className="group rounded-xl open:bg-felt-raised">
+        <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-3 py-2 hover:bg-felt-raised [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1">
+            <PanelName room={room} id={peer.id} nick={peer.nick} />
+            <span
+              className={`block text-sm ${peer.status === "failed" ? "text-coral" : "text-chalk-dim"}`}
+            >
+              {peerNote(peer)}
+            </span>
+          </span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 12 8"
+            className="w-3 fill-none stroke-chalk-dim stroke-2 group-open:rotate-180"
+          >
+            <path d="M1 1.5 6 6.5 11 1.5" />
+          </svg>
+        </summary>
+        <div className="flex flex-col gap-4 px-3 pt-2 pb-4">
+          {adjustable && (
+            <label className="flex flex-col gap-1 text-sm">
+              Volumen {Math.round(peer.volume * 100)}%
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={peer.volume}
+                aria-label={`Volumen de ${peer.nick}`}
+                onChange={(event) => room.setVolume(peer.id, event.target.valueAsNumber)}
+              />
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={() => room.setSilenced(peer.id, !peer.silenced)}
+            aria-label={`${peer.silenced ? "Volver a oír" : "Silenciar"} a ${peer.nick}`}
+            className={`rounded-full px-4 py-2.5 font-semibold ${
+              peer.silenced ? "bg-chalk text-felt-deep" : "bg-felt-deep hover:bg-felt"
+            }`}
+          >
+            {peer.silenced ? "Volver a oír" : "Silenciar"}
+          </button>
+        </div>
+      </details>
     </li>
   );
 }
@@ -166,25 +222,18 @@ function ToggleButton(props: {
   onClick: () => void;
   label: string;
   pressedLabel: string;
-  /** A quién afecta, para lectores de pantalla. */
-  target?: string;
-  compact?: boolean;
 }) {
-  const text = props.pressed ? props.pressedLabel : props.label;
   return (
     <button
       type="button"
       onClick={props.onClick}
-      aria-label={props.target && `${text} a ${props.target}`}
-      className={`rounded-full font-semibold ${
-        props.compact ? "justify-self-start px-4 py-2 text-sm" : "px-6 py-3"
-      } ${
+      className={`rounded-full px-6 py-3 font-semibold ${
         props.pressed
           ? "bg-chalk text-felt-deep"
           : "bg-felt-raised hover:bg-felt-deep"
       }`}
     >
-      {text}
+      {props.pressed ? props.pressedLabel : props.label}
     </button>
   );
 }

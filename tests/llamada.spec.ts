@@ -44,6 +44,10 @@ interface Spied {
 const newRoom = () => `/sala/${crypto.randomUUID().replaceAll("-", "")}`;
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
+/** Abre o cierra los controles de alguien en el panel. */
+const openControls = (page: Page, nick: string) =>
+  page.locator("summary", { hasText: nick }).click();
+
 /** Cada participante usa su propio contexto, como si fuera otro ordenador. */
 async function newPage(browser: Browser) {
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
@@ -144,6 +148,13 @@ test("silenciar y cambiar el volumen solo afecta a esa persona", async ({ browse
   await expect.poll(async () => (await outputs(dani)).length).toBe(2);
   const muted = async () => (await outputs(dani)).filter((o) => o.muted).length;
 
+  const volume = (nick: string) => dani.getByRole("slider", { name: `Volumen de ${nick}` });
+  await expect(volume("Marta")).toBeHidden();
+  await openControls(dani, "Leo");
+  await expect(volume("Leo")).toBeVisible();
+  await openControls(dani, "Marta");
+  await expect(volume("Leo")).toBeHidden();
+
   await button(dani, "Silenciar a Marta").click();
   await expect(dani.getByText(/^Silenciado solo para ti/)).toBeVisible();
   expect(await muted()).toBe(1);
@@ -153,7 +164,7 @@ test("silenciar y cambiar el volumen solo afecta a esa persona", async ({ browse
   await button(dani, "Volver a oír").click();
   expect(await muted()).toBe(1);
 
-  await dani.getByRole("slider", { name: "Volumen de Marta" }).press("ArrowLeft");
+  await volume("Marta").press("ArrowLeft");
   expect((await outputs(dani)).map((o) => o.volume).sort()).toEqual([0.95, 1]);
   expect(await muted()).toBe(0);
 });
@@ -252,6 +263,7 @@ test("si no se puede cambiar el volumen, solo sale silenciar", async ({ browser 
   );
   await page.goto(room);
   await fillAndEnter(page, "Dani");
+  await openControls(page, "Marta");
   await expect(button(page, "Silenciar a Marta")).toBeVisible();
   await expect(page.getByRole("slider")).toHaveCount(0);
 });
@@ -267,6 +279,8 @@ test("en móvil nada se sale de la pantalla", async ({ browser }) => {
   const page = await enter(browser, room, "NombreLarguisimoDe24Letr");
   await count(page, 2);
   await page.setViewportSize({ width: 375, height: 760 });
+  await openControls(page, "Marta");
+  await expect(button(page, "Silenciar a Marta")).toBeInViewport();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);
@@ -329,4 +343,42 @@ test("avisa si el navegador bloquea las llamadas directas", async ({ browser }) 
   } finally {
     await blocked.close();
   }
+});
+
+test("guarda el resumen y el historial, y se pueden borrar", async ({ browser }) => {
+  const room = newRoom();
+  const dani = await enter(browser, room, "Dani");
+  await enter(browser, room, "Marta");
+  await expect(dani.getByText(/^Conectado, \d+ ms$/)).toBeVisible();
+  await dani.waitForTimeout(4000);
+  await button(dani, "Salir").click();
+
+  const summary = dani.getByRole("region", { name: /^Tu última llamada duró \d+ s$/ });
+  await expect(summary).toContainText("Marta");
+  await expect(summary).toContainText("Tú");
+  await dani.reload();
+  await expect(summary).toBeVisible();
+
+  // Otra pestaña ve el historial (localStorage), pero no el resumen (sessionStorage).
+  const tab = await dani.context().newPage();
+  await tab.goto("/");
+  await expect(tab.getByText(/en 1 llamada\. .* es Marta: \d+ s\.$/)).toBeVisible();
+  await tab.getByRole("link", { name: /^Con Marta/ }).click();
+  await expect(tab).toHaveURL(new RegExp(`${room}$`));
+  await expect(tab.getByLabel("Tu apodo")).toHaveValue("Dani");
+  await expect(tab.getByText("Tu última llamada")).toHaveCount(0);
+
+  await tab.goto("/");
+  tab.on("dialog", (dialog) => dialog.accept());
+  await button(tab, "Borrar mis datos").click();
+  await expect(tab.getByText("Salas recientes")).toHaveCount(0);
+  expect(await tab.evaluate(() => Object.keys(localStorage))).toEqual([]);
+});
+
+test("estar solo en una sala no se guarda como llamada", async ({ browser }) => {
+  const page = await enter(browser, newRoom(), "Dani");
+  await page.waitForTimeout(500);
+  await button(page, "Salir").click();
+  await expect(button(page, "Entrar")).toBeVisible();
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(["voz-amigos:apodo"]);
 });

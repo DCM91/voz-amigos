@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isLocalOnly } from "@/lib/signaling";
 import { MAX_PEOPLE, VoiceRoom } from "@/lib/voice-room";
 import { Call } from "./call";
+import { LastCall } from "./last-call";
 
 const NICK_KEY = "voz-amigos:apodo";
 
@@ -128,6 +129,7 @@ export function Room({ roomId }: { roomId: string }) {
               {error}
             </p>
           </form>
+          <LastCall roomId={roomId} />
         </main>
       )}
     </>

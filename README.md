@@ -52,4 +52,5 @@ El plan gratuito pausa los proyectos tras una semana sin uso; se reactivan desde
 
 - `src/lib/signaling.ts`: mensajes entre navegadores (Supabase o local).
 - `src/lib/voice-room.ts`: conexiones, audio y estado de la sala.
+- `src/lib/call-log.ts`: historial y resumen de llamadas, guardados solo en el navegador.
 - `src/components/`: entrada y pantalla de la llamada.

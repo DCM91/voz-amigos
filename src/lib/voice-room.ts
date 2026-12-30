@@ -1,3 +1,4 @@
+import { saveCall, type Speaker } from "./call-log";
 import {
   openSignaling,
   type SignalBody,
@@ -13,6 +14,9 @@ const RETRY_AFTER_MS = 15_000;
 // Los navegadores pueden frenar los temporizadores en segundo plano a uno por minuto.
 const GONE_AFTER_MS = 100_000;
 const LEVEL_MS = 80;
+const SPEAKING_LEVEL = 0.2;
+// Si el PC se suspende, ese rato no cuenta como llamada.
+const MAX_TICK_S = 5;
 const PING_MS = 3_000;
 // WebRTC usa 20 ms por paquete. Con 10 la voz llega unos 13 ms antes.
 const PACKET_MS = 10;
@@ -108,13 +112,17 @@ export class VoiceRoom {
   private readonly selfId = crypto.randomUUID();
   private readonly peers = new Map<string, Peer>();
   private readonly listeners = new Set<() => void>();
-  private readonly levelTargets = new Map<string, HTMLElement>();
+  private readonly levelTargets = new Map<HTMLElement, string>();
   private readonly context = new AudioContext();
   private readonly signaling: Signaling;
   private readonly timers: ReturnType<typeof setInterval>[];
   private selfMeter: Meter;
   private muted = false;
   private deafened = false;
+  /** Por apodo, para que quien sale y vuelve no cuente dos veces. */
+  private readonly speakers = new Map<string, Speaker>();
+  private readonly self: Speaker;
+  private lastTick = Date.now();
   private mutedBeforeDeafen = false;
   private micRequest = 0;
   private online = false;
@@ -134,11 +142,12 @@ export class VoiceRoom {
   }
 
   private constructor(
-    roomId: string,
+    private readonly roomId: string,
     private readonly nick: string,
     private mic: MediaStream,
     private readonly onFull: () => void,
   ) {
+    this.self = { nick, self: true, together: 0, talking: 0 };
     this.selfMeter = this.createMeter(mic);
     this.watchMic();
     this.view = this.buildView();
@@ -154,7 +163,7 @@ export class VoiceRoom {
     });
     this.timers = [
       setInterval(() => this.heartbeat(), HEARTBEAT_MS),
-      setInterval(() => this.paintLevels(), LEVEL_MS),
+      setInterval(() => this.updateLevels(), LEVEL_MS),
       setInterval(() => void this.measurePings(), PING_MS),
     ];
     window.addEventListener("pagehide", this.leave);
@@ -172,8 +181,8 @@ export class VoiceRoom {
 
   /** El nivel de voz va directo al DOM para no renderizar React 12 veces por segundo. */
   bindLevel(id: string, element: HTMLElement) {
-    this.levelTargets.set(id, element);
-    return () => void this.levelTargets.delete(id);
+    this.levelTargets.set(element, id);
+    return () => void this.levelTargets.delete(element);
   }
 
   setMuted(muted: boolean) {
@@ -243,6 +252,7 @@ export class VoiceRoom {
     this.releaseMic();
     this.signaling.close();
     void this.context.close();
+    this.saveSummary();
   };
 
   // --- Señalización ---
@@ -537,13 +547,49 @@ export class VoiceRoom {
     };
   }
 
-  private paintLevels() {
-    for (const [id, element] of this.levelTargets) {
-      const meter = id === this.selfId ? this.selfMeter : this.peers.get(id)?.meter;
-      const level = meter?.read() ?? 0;
+  private updateLevels() {
+    const levels = new Map([[this.selfId, this.selfMeter.read()]]);
+    for (const { id, meter } of this.peers.values()) levels.set(id, meter?.read() ?? 0);
+    this.countTime(levels);
+
+    for (const [element, id] of this.levelTargets) {
+      const level = levels.get(id) ?? 0;
       element.style.setProperty("--level", level.toFixed(2));
-      element.toggleAttribute("data-speaking", level > 0.2);
+      element.toggleAttribute("data-speaking", level > SPEAKING_LEVEL);
     }
+  }
+
+  // --- Resumen de la llamada ---
+
+  private countTime(levels: Map<string, number>) {
+    const now = Date.now();
+    const seconds = Math.min((now - this.lastTick) / 1000, MAX_TICK_S);
+    this.lastTick = now;
+
+    const active = new Map<string, boolean>();
+    for (const { id, nick, status } of this.peers.values())
+      if (status === "connected")
+        active.set(nick, active.get(nick) || levels.get(id)! > SPEAKING_LEVEL);
+    if (active.size === 0) return;
+
+    this.self.together += seconds;
+    if (levels.get(this.selfId)! > SPEAKING_LEVEL) this.self.talking += seconds;
+    for (const [nick, talking] of active) {
+      const speaker = this.speakers.get(nick) ?? { nick, self: false, together: 0, talking: 0 };
+      speaker.together += seconds;
+      if (talking) speaker.talking += seconds;
+      this.speakers.set(nick, speaker);
+    }
+  }
+
+  private saveSummary() {
+    if (this.speakers.size === 0) return;
+    saveCall({
+      roomId: this.roomId,
+      endedAt: Date.now(),
+      seconds: this.self.together,
+      speakers: [this.self, ...this.speakers.values()],
+    });
   }
 
   // --- Estado ---
