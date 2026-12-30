@@ -1,14 +1,14 @@
 @import "tailwindcss";
 
-/* Un tapete de juego bajo una lámpara: fieltro, tiza y luz cálida. */
+/* Jugar a oscuras: fondo casi negro, luz de pantalla verde azulada, tiza y amarillo cálido. */
 @theme inline {
-  --color-felt: #10403a;
-  --color-felt-deep: #0a2f2b;
-  --color-felt-raised: #1a554d;
-  --color-felt-lit: #22675d;
+  --color-felt: #0d3033;
+  --color-felt-deep: #071c1d;
+  --color-felt-raised: #134246;
+  --color-felt-lit: #1c5a5f;
   --color-night: #04110f;
   --color-chalk: #eef3e6;
-  --color-chalk-dim: #a9c6ba;
+  --color-chalk-dim: #adc8c5;
   --color-lamp: #ffc93c;
   --color-coral: #ff8a70;
   --font-sans: var(--font-figtree);
@@ -22,7 +22,7 @@
 @layer base {
   html {
     color-scheme: dark;
-    background: var(--color-felt-deep);
+    background: var(--color-night);
     scrollbar-color: var(--color-felt-lit) transparent;
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
@@ -34,17 +34,17 @@
     caret-color: var(--color-lamp);
   }
 
-  /* La luz de la lámpara, quieta aunque se desplace la página. */
+  /* La misma luz que la foto de la portada, quieta aunque se desplace la página. */
   body::before {
     content: "";
     position: fixed;
     inset: 0;
     z-index: -1;
     background: radial-gradient(
-      110% 95% at 30% 0%,
-      #1b5b51 0%,
-      var(--color-felt) 48%,
-      #0c3631 100%
+      130% 100% at 0% 0%,
+      #06434a 0%,
+      #052a2e 38%,
+      var(--color-night) 80%
     );
   }
 
@@ -97,7 +97,7 @@
   select {
     appearance: none;
     text-overflow: ellipsis;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a9c6ba' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5 12 15.5 18 9.5'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23adc8c5' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5 12 15.5 18 9.5'/%3E%3C/svg%3E");
     background-position: right 0.75rem center;
     background-size: 1rem;
     background-repeat: no-repeat;
@@ -194,7 +194,7 @@
 
 /* Portada: un mando a oscuras. En móvil la foto cede alto para que "Crear sala" se vea sin bajar. */
 .home {
-  --gap: clamp(4.5rem, 100svh - 38.5rem, 17rem);
+  --gap: clamp(5.375rem, 100svh - 37.625rem, 17.875rem);
 }
 
 .home-photo {
@@ -203,7 +203,7 @@
   left: 0;
   z-index: -1;
   width: 100%;
-  height: calc(var(--gap) + 10rem);
+  height: calc(var(--gap) + 9.125rem);
   object-fit: cover;
   object-position: 20% 30%;
   mask: linear-gradient(#000 45%, transparent);

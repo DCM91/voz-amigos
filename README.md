@@ -132,5 +132,6 @@ Funciona con los planes gratuitos de Vercel (Hobby) y Supabase (Free). Al pasars
 | `src/components/call.tsx` | Pantalla de la llamada, con `screen.tsx`, `chat.tsx` y `share-whatsapp.tsx` |
 | `src/components/control-button.tsx`, `icons.tsx`, `brand.tsx` | Botones de la llamada, iconos y nombre de la web |
 | `src/app/page.tsx`, `src/components/create-room.tsx`, `call-history.tsx` | Portada |
+| `src/app/icon.svg`, `favicon.ico`, `apple-icon.png` | Logo provisional; el mismo dibujo está en `brand.tsx` |
 | `src/images/mando.webp` | Foto de la portada, [CC0](https://www.rawpixel.com/image/5908241/photo-image-background-public-domain-technology) y retocada de color |
 | `tests/llamada.spec.ts` | Pruebas |

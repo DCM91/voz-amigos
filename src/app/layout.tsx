@@ -24,7 +24,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   // El fondo llega hasta los bordes; el contenido deja libre la muesca con env().
   viewportFit: "cover",
-  themeColor: "#1b5b51",
+  // El color de la foto y del fondo en el borde de arriba.
+  themeColor: "#032a2d",
   // En Android, el teclado encoge la página en vez de tapar el campo del chat.
   interactiveWidget: "resizes-content",
 };
