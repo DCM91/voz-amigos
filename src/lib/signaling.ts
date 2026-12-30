@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 
-/** Lo que viaja por el canal de señalización. La voz nunca pasa por aquí. */
+/** Lo que viaja por el canal de señalización. La voz y la pantalla nunca pasan por aquí. */
 export type SignalBody =
   | { type: "hello" } // "estoy aquí": al entrar, periódicamente y al cambiar de estado
   | { type: "bye" }
@@ -8,13 +8,20 @@ export type SignalBody =
   | { type: "call-me" } // pide a quien inicia la conexión que envíe una oferta nueva
   | { type: "offer"; session: string; sdp: string }
   | { type: "answer"; session: string; sdp: string }
-  | { type: "candidate"; session: string; candidate: RTCIceCandidateInit };
+  | { type: "candidate"; session: string; candidate: RTCIceCandidateInit }
+  // Pantalla compartida: la pide quien mira.
+  | { type: "watch"; session: string }
+  | { type: "unwatch"; session: string }
+  | { type: "screen-offer"; session: string; sdp: string }
+  | { type: "screen-answer"; session: string; sdp: string }
+  | { type: "screen-candidate"; session: string; candidate: RTCIceCandidateInit };
 
 export type SignalMessage = SignalBody & {
   from: string;
   to?: string; // sin destinatario = para toda la sala
   nick: string;
   muted: boolean;
+  sharing: boolean;
 };
 
 export interface Signaling {
@@ -36,17 +43,17 @@ const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export const isLocalOnly = !url || !key;
 
 export function openSignaling(
-  roomId: string,
+  channelId: string,
   selfId: string,
   handlers: Handlers,
 ): Signaling {
   return url && key
-    ? openSupabase(url, key, roomId, selfId, handlers)
-    : openLocal(roomId, handlers);
+    ? openSupabase(url, key, channelId, selfId, handlers)
+    : openLocal(channelId, handlers);
 }
 
-function openLocal(roomId: string, { onMessage, onOnline }: Handlers): Signaling {
-  const channel = new BroadcastChannel(`sala:${roomId}`);
+function openLocal(channelId: string, { onMessage, onOnline }: Handlers): Signaling {
+  const channel = new BroadcastChannel(`sala:${channelId}`);
   channel.onmessage = (event: MessageEvent<SignalMessage>) => onMessage(event.data);
   queueMicrotask(() => onOnline(true));
   return {
@@ -58,7 +65,7 @@ function openLocal(roomId: string, { onMessage, onOnline }: Handlers): Signaling
 function openSupabase(
   supabaseUrl: string,
   supabaseKey: string,
-  roomId: string,
+  channelId: string,
   selfId: string,
   { onMessage, onOnline, onGone }: Handlers,
 ): Signaling {
@@ -70,7 +77,7 @@ function openSupabase(
       storageKey: `voz-amigos:${selfId}`,
     },
   });
-  const channel = supabase.channel(`sala:${roomId}`, {
+  const channel = supabase.channel(`sala:${channelId}`, {
     config: { broadcast: { self: false }, presence: { key: selfId } },
   });
   let online = false;

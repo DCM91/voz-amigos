@@ -1,5 +1,5 @@
 import { CallHistory } from "@/components/call-history";
-import { CreateRoomButton } from "@/components/create-room-button";
+import { CreateRoom } from "@/components/create-room";
 
 export default function Home() {
   return (
@@ -11,7 +11,7 @@ export default function Home() {
         Crea una sala y pasa el link. Tus amigos entran desde el navegador, sin
         cuenta y sin instalar nada.
       </p>
-      <CreateRoomButton />
+      <CreateRoom />
       <CallHistory />
     </main>
   );

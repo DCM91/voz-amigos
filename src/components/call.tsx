@@ -2,10 +2,13 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PeerView, VoiceRoom } from "@/lib/voice-room";
+import { ScreenNotices, ScreenStage, ShareButton } from "./screen";
 
-export function Call({ room, onLeave }: { room: VoiceRoom; onLeave: () => void }) {
+export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => void }) {
+  const { room, locked, onLeave } = props;
   const view = useSyncExternalStore(room.subscribe, room.getView, room.getView);
   const [copied, setCopied] = useState(false);
+  const watched = view.peers.find((peer) => peer.id === view.screen.watching);
 
   async function copyLink() {
     try {
@@ -34,30 +37,45 @@ export function Call({ room, onLeave }: { room: VoiceRoom; onLeave: () => void }
         </button>
       </header>
 
-      <div role="status" className="px-6 md:px-10">
-        {!view.online && (
-          <p className="mt-4 text-coral">
-            Sin conexión con la sala. Reintentando; las llamadas ya abiertas siguen.
-          </p>
-        )}
-        {view.blocked && (
-          <p className="mt-4 text-coral">
-            Tu navegador bloquea las llamadas directas y no podrás hablar. Entra con
-            Chrome o Edge, o revisa el ajuste de WebRTC, la VPN y las extensiones de
-            privacidad.
-          </p>
-        )}
-        {view.micLost && (
-          <p className="mt-4 text-coral">
-            Se ha desconectado tu micro. Elige otro abajo.
-          </p>
-        )}
+      <div className="px-6 md:px-10">
+        <div role="status">
+          {!view.online && (
+            <p className="mt-4 text-coral">
+              Sin conexión con la sala. Reintentando; las llamadas ya abiertas siguen.
+            </p>
+          )}
+          {view.blocked && (
+            <p className="mt-4 text-coral">
+              Tu navegador bloquea las llamadas directas y no podrás hablar. Entra con
+              Chrome o Edge, o revisa el ajuste de WebRTC, la VPN y las extensiones de
+              privacidad.
+            </p>
+          )}
+          {view.micLost && (
+            <p className="mt-4 text-coral">
+              Se ha desconectado tu micro. Elige otro abajo.
+            </p>
+          )}
+        </div>
+        <ScreenNotices room={room} view={view} />
       </div>
 
       {view.peers.length === 0 ? (
         <p className="self-center px-6 py-10 text-lg text-chalk-dim md:px-10">
-          Copia el link y pásaselo a tu grupo. Aparecerán aquí al entrar.
+          {locked
+            ? "Pasa a tu grupo el link y la contraseña: el link no la incluye. Aparecerán aquí al entrar."
+            : "Copia el link y pásaselo a tu grupo. Aparecerán aquí al entrar."}
         </p>
+      ) : watched ? (
+        <div className="flex min-w-0 flex-col justify-center gap-5 px-3 pt-6 md:px-10 md:py-6">
+          <ScreenStage room={room} screen={view.screen} nick={watched.nick} />
+          <div aria-hidden="true" className="hidden flex-wrap gap-x-8 md:flex">
+            <VoiceName room={room} id={view.selfId} nick={view.nick} small />
+            {view.peers.map((peer) => (
+              <VoiceName key={peer.id} room={room} id={peer.id} nick={peer.nick} small />
+            ))}
+          </div>
+        </div>
       ) : (
         // El panel ya da esta información; aquí solo se ve quién habla.
         <div
@@ -102,6 +120,7 @@ export function Call({ room, onLeave }: { room: VoiceRoom; onLeave: () => void }
           label="Dejar de oír"
           pressedLabel="Volver a oír"
         />
+        <ShareButton room={room} sharing={view.screen.sharing} />
         <MicPicker room={room} micId={view.micId} />
         <button
           type="button"
@@ -127,10 +146,13 @@ interface NameProps {
   nick: string;
 }
 
-function VoiceName({ room, id, nick }: NameProps) {
+function VoiceName({ room, id, nick, small }: NameProps & { small?: boolean }) {
   const ref = useLevel<HTMLParagraphElement>(room, id);
   return (
-    <p ref={ref} className="voice-name truncate text-5xl leading-tight lg:text-6xl">
+    <p
+      ref={ref}
+      className={`voice-name truncate leading-tight ${small ? "text-2xl" : "text-5xl lg:text-6xl"}`}
+    >
       {nick}
     </p>
   );

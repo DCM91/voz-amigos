@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { hasPassword, knownPassword, openRoom } from "@/lib/room-id";
 import { isLocalOnly } from "@/lib/signaling";
 import { MAX_PEOPLE, VoiceRoom } from "@/lib/voice-room";
 import { Call } from "./call";
@@ -64,13 +65,17 @@ export function Room({ roomId }: { roomId: string }) {
 
   async function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const nick = String(new FormData(event.currentTarget).get("nick")).trim();
+    const data = new FormData(event.currentTarget);
+    const nick = String(data.get("nick")).trim();
     if (!nick) return;
     saveNick(nick);
     setJoining(true);
     setError("");
     try {
-      const joined = await VoiceRoom.join(roomId, nick, () => {
+      const channel = await openRoom(roomId, String(data.get("password") ?? ""));
+      if (!mounted.current) return;
+      if (!channel) return setError("La contraseña no es correcta. Revísala y vuelve a intentarlo.");
+      const joined = await VoiceRoom.join(roomId, channel, nick, () => {
         active.current = null;
         setRoom(null);
         setError(`La sala está llena: el máximo es de ${MAX_PEOPLE} personas.`);
@@ -100,7 +105,7 @@ export function Room({ roomId }: { roomId: string }) {
         </p>
       )}
       {room ? (
-        <Call room={room} onLeave={leave} />
+        <Call room={room} locked={hasPassword(roomId)} onLeave={leave} />
       ) : (
         <main className="mx-auto flex min-h-[90dvh] max-w-xl flex-col justify-center px-6 py-12">
           <h1 className="font-display text-4xl font-bold sm:text-5xl">Entra en la sala</h1>
@@ -119,11 +124,27 @@ export function Room({ roomId }: { roomId: string }) {
               }}
               className="rounded-lg border-2 border-chalk-dim bg-felt-deep px-4 py-3 text-xl"
             />
+            {hasPassword(roomId) && (
+              <>
+                <label htmlFor="password" className="mt-2 font-semibold">
+                  Contraseña de la sala
+                </label>
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  required
+                  autoComplete="off"
+                  defaultValue={knownPassword(roomId)}
+                  className="rounded-lg border-2 border-chalk-dim bg-felt-deep px-4 py-3 text-xl"
+                />
+              </>
+            )}
             <button
               disabled={joining}
               className="mt-3 rounded-full bg-lamp px-8 py-4 text-lg font-semibold text-felt-deep hover:bg-chalk disabled:opacity-60"
             >
-              {joining ? "Abriendo el micro…" : "Entrar"}
+              {joining ? "Entrando…" : "Entrar"}
             </button>
             <p role="alert" className="min-h-12 text-coral">
               {error}

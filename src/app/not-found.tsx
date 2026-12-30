@@ -1,4 +1,4 @@
-import { CreateRoomButton } from "@/components/create-room-button";
+import { CreateRoom } from "@/components/create-room";
 
 export default function NotFound() {
   return (
@@ -7,7 +7,7 @@ export default function NotFound() {
       <p className="text-lg text-chalk-dim">
         Comprueba que lo has copiado entero o crea una sala nueva.
       </p>
-      <CreateRoomButton />
+      <CreateRoom />
     </main>
   );
 }

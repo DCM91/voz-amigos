@@ -1,4 +1,6 @@
 import { saveCall, type Speaker } from "./call-log";
+import { ICE_SERVERS } from "./ice";
+import { ScreenShare, type ScreenView } from "./screen-share";
 import {
   openSignaling,
   type SignalBody,
@@ -6,9 +8,6 @@ import {
   type SignalMessage,
 } from "./signaling";
 
-const ICE_SERVERS: RTCIceServer[] = [
-  { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] },
-];
 const HEARTBEAT_MS = 20_000;
 const RETRY_AFTER_MS = 15_000;
 // Los navegadores pueden frenar los temporizadores en segundo plano a uno por minuto.
@@ -17,7 +16,7 @@ const LEVEL_MS = 80;
 const SPEAKING_LEVEL = 0.2;
 // Si el PC se suspende, ese rato no cuenta como llamada.
 const MAX_TICK_S = 5;
-const PING_MS = 3_000;
+const STATS_MS = 3_000;
 // WebRTC usa 20 ms por paquete. Con 10 la voz llega unos 13 ms antes.
 const PACKET_MS = 10;
 const VOICE_BITRATE = 64_000;
@@ -31,6 +30,8 @@ export interface PeerView {
   id: string;
   nick: string;
   muted: boolean;
+  /** Está compartiendo su pantalla. */
+  sharing: boolean;
   volume: number;
   /** Silenciado solo para mí: los demás le siguen oyendo. */
   silenced: boolean;
@@ -49,6 +50,7 @@ export interface RoomView {
   /** El navegador no permite conexiones directas. */
   blocked: boolean;
   micId: string;
+  screen: ScreenView;
   peers: PeerView[];
 }
 
@@ -109,6 +111,14 @@ function micConstraints(deviceId?: string): MediaStreamConstraints {
  * Reconectar es empezar una sesión nueva; los mensajes de sesiones viejas se ignoran.
  */
 export class VoiceRoom {
+  readonly screen = new ScreenShare({
+    send: (body, to) => this.send(body, to),
+    changed: () => this.emit(),
+    announce: () => {
+      this.send({ type: "hello" });
+      this.emit();
+    },
+  });
   private readonly selfId = crypto.randomUUID();
   private readonly peers = new Map<string, Peer>();
   private readonly listeners = new Set<() => void>();
@@ -131,10 +141,10 @@ export class VoiceRoom {
   private closed = false;
   private view: RoomView;
 
-  static async join(roomId: string, nick: string, onFull: () => void): Promise<VoiceRoom> {
+  static async join(roomId: string, channel: string, nick: string, onFull: () => void): Promise<VoiceRoom> {
     const mic = await navigator.mediaDevices.getUserMedia(micConstraints());
     try {
-      return new VoiceRoom(roomId, nick, mic, onFull);
+      return new VoiceRoom(roomId, channel, nick, mic, onFull);
     } catch (error) {
       mic.getTracks().forEach((track) => track.stop());
       throw error;
@@ -143,6 +153,7 @@ export class VoiceRoom {
 
   private constructor(
     private readonly roomId: string,
+    channel: string,
     private readonly nick: string,
     private mic: MediaStream,
     private readonly onFull: () => void,
@@ -151,7 +162,7 @@ export class VoiceRoom {
     this.selfMeter = this.createMeter(mic);
     this.watchMic();
     this.view = this.buildView();
-    this.signaling = openSignaling(roomId, this.selfId, {
+    this.signaling = openSignaling(channel, this.selfId, {
       onMessage: (message) => this.receive(message),
       onOnline: (online) => {
         if (this.closed) return;
@@ -164,7 +175,7 @@ export class VoiceRoom {
     this.timers = [
       setInterval(() => this.heartbeat(), HEARTBEAT_MS),
       setInterval(() => this.updateLevels(), LEVEL_MS),
-      setInterval(() => void this.measurePings(), PING_MS),
+      setInterval(() => void this.measure(), STATS_MS),
     ];
     window.addEventListener("pagehide", this.leave);
     void this.checkBlocked();
@@ -244,6 +255,7 @@ export class VoiceRoom {
 
   leave = () => {
     if (this.closed) return;
+    this.screen.close();
     this.send({ type: "bye" });
     this.closed = true;
     this.timers.forEach(clearInterval);
@@ -264,6 +276,7 @@ export class VoiceRoom {
       from: this.selfId,
       nick: this.nick,
       muted: this.muted,
+      sharing: this.screen.sharing,
     });
   }
 
@@ -291,6 +304,8 @@ export class VoiceRoom {
     const peer = known ?? this.addPeer(from);
     peer.nick = String(message.nick).slice(0, 24);
     peer.muted = Boolean(message.muted);
+    peer.sharing = Boolean(message.sharing);
+    if (!peer.sharing) this.screen.sharerStopped(from);
     peer.lastSeen = Date.now();
     peer.gone = false;
 
@@ -314,6 +329,8 @@ export class VoiceRoom {
           this.run(peer, peer.pc.addIceCandidate(message.candidate));
         else peer.pending.push(message.candidate);
         break;
+      default:
+        this.screen.receive(from, message);
     }
     this.emit();
   }
@@ -356,6 +373,7 @@ export class VoiceRoom {
       id,
       nick: "",
       muted: false,
+      sharing: false,
       volume: 1,
       silenced: false,
       status: "connecting",
@@ -444,9 +462,10 @@ export class VoiceRoom {
     return pc;
   }
 
-  private async measurePings() {
-    await Promise.all(
-      [...this.peers.values()].map(async (peer) => {
+  private async measure() {
+    await Promise.all([
+      this.screen.measure(),
+      ...[...this.peers.values()].map(async (peer) => {
         const { pc } = peer;
         if (!pc || peer.status !== "connected") return;
         const stats = await pc.getStats();
@@ -457,7 +476,7 @@ export class VoiceRoom {
           peer.ping = Math.max(1, Math.round(entry.currentRoundTripTime * 1000));
         });
       }),
-    );
+    ]);
     this.emit();
   }
 
@@ -494,6 +513,7 @@ export class VoiceRoom {
     if (!peer) return;
     this.closeConnection(peer);
     this.peers.delete(id);
+    this.screen.peerLeft(id);
   }
 
   // --- Audio ---
@@ -604,11 +624,13 @@ export class VoiceRoom {
       micLost: this.micLost,
       blocked: this.blocked,
       micId: this.mic.getAudioTracks()[0]?.getSettings().deviceId ?? "",
+      screen: this.screen.getView(),
       peers: [...this.peers.values()].map(
-        ({ id, nick, muted, volume, silenced, status, ping }) => ({
+        ({ id, nick, muted, sharing, volume, silenced, status, ping }) => ({
           id,
           nick,
           muted,
+          sharing,
           volume,
           silenced,
           status,

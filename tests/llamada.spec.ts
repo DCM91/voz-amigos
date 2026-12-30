@@ -33,12 +33,29 @@ function spy() {
     w.mics.push(stream.getAudioTracks()[0]);
     return stream;
   };
+  // Una pantalla de mentira a 1080p, siempre en movimiento.
+  w.screens = [];
+  navigator.mediaDevices.getDisplayMedia = async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1920;
+    canvas.height = 1080;
+    const context = canvas.getContext("2d")!;
+    let frame = 0;
+    setInterval(() => {
+      context.fillStyle = `hsl(${frame++ % 360} 80% 50%)`;
+      context.fillRect(0, 0, 1920, 1080);
+    }, 16);
+    const stream = canvas.captureStream(60);
+    w.screens.push(stream.getVideoTracks()[0]);
+    return stream;
+  };
 }
 
 interface Spied {
   pcs: RTCPeerConnection[];
   audios: HTMLAudioElement[];
   mics: MediaStreamTrack[];
+  screens: MediaStreamTrack[];
 }
 
 const newRoom = () => `/sala/${crypto.randomUUID().replaceAll("-", "")}`;
@@ -102,6 +119,21 @@ const mics = (page: Page) =>
 const count = (page: Page, people: number) =>
   expect(page.getByRole("heading", { level: 1 })).toHaveText(
     people === 1 ? "Estás solo en la sala" : `${people} en la sala`,
+  );
+
+/** Espera a que el vídeo de la pantalla compartida llegue a 1080p y avance. */
+async function seesScreen(page: Page, nick: string) {
+  const video = page.getByRole("region", { name: `Pantalla de ${nick}` }).locator("video");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoHeight)).toBe(1080);
+  const time = () => video.evaluate((v: HTMLVideoElement) => v.currentTime);
+  const before = await time();
+  await expect.poll(time).toBeGreaterThan(before);
+}
+
+const openConnections = (page: Page) =>
+  page.evaluate(
+    () =>
+      (window as unknown as Spied).pcs.filter((pc) => pc.connectionState === "connected").length,
   );
 
 test("tres personas se oyen y quien silencia su micro deja de oírse", async ({ browser }) => {
@@ -268,6 +300,63 @@ test("si no se puede cambiar el volumen, solo sale silenciar", async ({ browser 
   await expect(page.getByRole("slider")).toHaveCount(0);
 });
 
+test("una sala privada no deja entrar solo con el link", async ({ browser }) => {
+  const dani = await newPage(browser);
+  await dani.goto("/");
+  const isPrivate = dani.getByRole("radio", { name: /^Privada/ });
+  await expect
+    .poll(() => isPrivate.evaluate((e) => Object.keys(e).some((k) => k.startsWith("__react"))))
+    .toBe(true);
+  await isPrivate.check();
+  const field = dani.getByLabel("Contraseña", { exact: true });
+  await field.fill("abc");
+  await button(dani, "Crear sala").click();
+  await expect(dani.getByText("al menos 6 caracteres")).toBeVisible();
+  await field.fill("Pájaro azul 7");
+  await button(dani, "Crear sala").click();
+  await expect(dani).toHaveURL(/\/sala\/[0-9a-f]{32}-[0-9a-f]{4}$/);
+  // Quien la crea no la escribe otra vez.
+  await fillAndEnter(dani, "Dani");
+  await count(dani, 1);
+  const room = new URL(dani.url()).pathname;
+
+  const marta = await newPage(browser);
+  await marta.goto(room);
+  const password = marta.getByLabel("Contraseña de la sala");
+  await expect(password).toHaveValue("");
+  await password.fill("pájaro azul 7");
+  await fillAndEnter(marta, "Marta");
+  await expect(marta.getByText("La contraseña no es correcta")).toBeVisible();
+  expect(await mics(marta)).toEqual([]);
+
+  // Quitar el código del link lleva a otra sala, vacía.
+  const leo = await enter(browser, room.split("-")[0], "Leo");
+
+  // Con espacios de más, como los que añade el móvil.
+  await password.fill("Pájaro azul 7 ");
+  await button(marta, "Entrar").click();
+  await count(marta, 2);
+  await count(dani, 2);
+  await expect.poll(async () => (await energy(dani)).some((e) => e > 0)).toBe(true);
+  await count(leo, 1);
+
+  expect(await dani.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(
+    "azul",
+  );
+});
+
+test("una sala pública se crea sin contraseña", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("radio", { name: /^Pública/ })).toBeChecked();
+  await expect(page.getByLabel("Contraseña", { exact: true })).toHaveCount(0);
+  await expect(async () => {
+    await button(page, "Crear sala").click();
+    await expect(page).toHaveURL(/\/sala\/[0-9a-f]{32}$/, { timeout: 2000 });
+  }).toPass();
+  await expect(page.getByLabel("Tu apodo")).toBeVisible();
+  await expect(page.getByLabel("Contraseña de la sala")).toHaveCount(0);
+});
+
 test("un link incorrecto avisa", async ({ page }) => {
   await page.goto("/sala/abc");
   await expect(page.getByText("no lleva a ninguna sala")).toBeVisible();
@@ -291,9 +380,8 @@ test("la web se llama Voz Amego", async ({ page }) => {
   await expect(page).toHaveTitle("Voz Amego");
 });
 
-test("Chrome y Firefox se oyen", async ({ browser }) => {
-  test.skip(!existsSync(firefox.executablePath()), "Falta: npx playwright install firefox");
-  const other = await firefox.launch({
+const launchFirefox = () =>
+  firefox.launch({
     // La configuración general es para Chrome.
     channel: undefined,
     args: [],
@@ -303,6 +391,10 @@ test("Chrome y Firefox se oyen", async ({ browser }) => {
       "media.autoplay.default": 0,
     },
   });
+
+test("Chrome y Firefox se oyen", async ({ browser }) => {
+  test.skip(!existsSync(firefox.executablePath()), "Falta: npx playwright install firefox");
+  const other = await launchFirefox();
   try {
     // Dos salas para que cada navegador entre primero una vez.
     for (const [first, second] of [
@@ -381,4 +473,94 @@ test("estar solo en una sala no se guarda como llamada", async ({ browser }) => 
   await button(page, "Salir").click();
   await expect(button(page, "Entrar")).toBeVisible();
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(["voz-amigos:apodo"]);
+});
+
+test("compartir pantalla solo envía vídeo a quien la mira y no corta la voz", async ({ browser }) => {
+  const room = newRoom();
+  const marta = await enter(browser, room, "Marta");
+  const dani = await enter(browser, room, "Dani");
+  await count(marta, 2);
+  await button(marta, "Compartir pantalla").click();
+  await expect(marta.getByText("Aún no la ve nadie")).toBeVisible();
+  // Quien entra después también se entera.
+  const leo = await enter(browser, room, "Leo");
+  await expect(button(leo, "Ver la pantalla de Marta")).toBeVisible();
+
+  await button(dani, "Ver la pantalla de Marta").click();
+  await seesScreen(dani, "Marta");
+  await expect(dani.getByText(/^Pantalla de Marta, 1080p a \d+ fps$/)).toBeVisible();
+  await expect(marta.getByText("La ve 1 persona")).toBeVisible();
+  await expect.poll(() => openConnections(marta)).toBe(3);
+  await expect.poll(() => openConnections(leo)).toBe(2);
+  await expect.poll(async () => (await energy(dani)).filter((e) => e > 0).length).toBe(2);
+
+  await button(dani, "Dejar de ver").click();
+  await expect(marta.getByText("Aún no la ve nadie")).toBeVisible();
+  await expect.poll(() => openConnections(marta)).toBe(2);
+  await button(dani, "Ver la pantalla de Marta").click();
+  await seesScreen(dani, "Marta");
+
+  await button(marta, "Dejar de compartir").click();
+  await expect(dani.locator("video")).toHaveCount(0);
+  await expect(leo.getByText("Marta comparte su pantalla")).toHaveCount(0);
+  expect(
+    await marta.evaluate(() => (window as unknown as Spied).screens[0].readyState),
+  ).toBe("ended");
+  await expect.poll(() => openConnections(dani)).toBe(2);
+});
+
+test("se cambia la calidad en directo y, si quien comparte sale, se cierra su pantalla", async ({ browser }) => {
+  const room = newRoom();
+  const marta = await enter(browser, room, "Marta");
+  const dani = await enter(browser, room, "Dani");
+  await button(marta, "Compartir pantalla").click();
+  await button(dani, "Ver la pantalla de Marta").click();
+  await seesScreen(dani, "Marta");
+  await marta.getByLabel("Calidad de tu pantalla").selectOption("low");
+  await expect(dani.getByText(/^Pantalla de Marta, 720p a \d+ fps$/)).toBeVisible();
+  await button(marta, "Salir").click();
+  await count(dani, 1);
+  await expect(dani.locator("video")).toHaveCount(0);
+  expect(
+    await marta.evaluate(() => (window as unknown as Spied).screens[0].readyState),
+  ).toBe("ended");
+});
+
+test("cancelar el selector no da error y sin captura no hay botón", async ({ browser }) => {
+  const page = await enter(browser, newRoom(), "Dani");
+  await page.evaluate(() => {
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      throw new DOMException("no", "NotAllowedError");
+    };
+  });
+  await button(page, "Compartir pantalla").click();
+  await expect(button(page, "Compartir pantalla")).toBeVisible();
+  await expect(page.getByText("No se pudo capturar")).toHaveCount(0);
+
+  const phone = await newPage(browser);
+  await phone.addInitScript(() =>
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", { value: undefined }),
+  );
+  await phone.goto(newRoom());
+  await fillAndEnter(phone, "Leo");
+  await expect(button(phone, "Salir")).toBeVisible();
+  await expect(button(phone, "Compartir pantalla")).toHaveCount(0);
+});
+
+test("Chrome y Firefox se ven la pantalla", async ({ browser }) => {
+  test.skip(!existsSync(firefox.executablePath()), "Falta: npx playwright install firefox");
+  const other = await launchFirefox();
+  try {
+    const room = newRoom();
+    const chrome = await enter(browser, room, "Chrome");
+    const fox = await enter(other, room, "Firefox");
+    await button(chrome, "Compartir pantalla").click();
+    await button(fox, "Ver la pantalla de Chrome").click();
+    await seesScreen(fox, "Chrome");
+    await button(fox, "Compartir pantalla").click();
+    await button(chrome, "Ver la pantalla de Firefox").click();
+    await seesScreen(chrome, "Firefox");
+  } finally {
+    await other.close();
+  }
 });
