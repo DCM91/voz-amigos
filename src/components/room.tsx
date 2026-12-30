@@ -28,14 +28,14 @@ function saveNick(nick: string) {
 function joinError(error: unknown) {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError")
-    return "El navegador tiene bloqueado el micro. Permítelo en el candado de la barra de direcciones y vuelve a entrar.";
+    return "El navegador tiene bloqueado el micro. Permítelo en el candado de la barra de direcciones (en iPhone, también en Ajustes, dentro de tu navegador) y vuelve a entrar.";
   if (name === "NotFoundError")
     return "No se encuentra ningún micro. Conecta uno y vuelve a entrar.";
   if (name === "NotReadableError")
     return "Otro programa está usando el micro. Ciérralo y vuelve a entrar.";
   if (!name && navigator.mediaDevices)
     return "No se pudo entrar en la sala. Recarga la página y vuelve a intentarlo.";
-  return "No se pudo abrir el micro. Prueba con Chrome o Edge actualizados.";
+  return "No se pudo abrir el micro. Abre el link en Safari, Chrome o Edge actualizados, no dentro de otra app.";
 }
 
 export function Room({ roomId }: { roomId: string }) {

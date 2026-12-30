@@ -217,6 +217,38 @@ test("silenciar y cambiar el volumen solo afecta a esa persona", async ({ browse
   expect(await muted()).toBe(0);
 });
 
+test("si el navegador para el sonido, avisa y se activa con un toque", async ({ browser }) => {
+  const room = newRoom();
+  const a = await newPage(browser);
+  // Como en iPhone: sin un toque reciente no deja sonar nada.
+  await a.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    let allowed = false;
+    document.addEventListener(
+      "click",
+      ({ target }) => (allowed ||= (target as Element).textContent === "Activar sonido"),
+      true,
+    );
+    HTMLMediaElement.prototype.play = function () {
+      if (allowed) return play.call(this);
+      this.pause();
+      return Promise.reject(new DOMException("Hace falta un toque", "NotAllowedError"));
+    };
+  });
+  await a.goto(room);
+  await fillAndEnter(a, "Ana");
+  await enter(browser, room, "Bea");
+  await button(a, "Activar sonido").click();
+  await expect(button(a, "Activar sonido")).toHaveCount(0);
+  const paused = () => a.evaluate(() => (window as unknown as Spied).audios
+    .filter((audio) => audio.srcObject).map((audio) => audio.paused));
+  await expect.poll(paused).toEqual([false]);
+
+  // Si se para a media llamada, vuelve solo.
+  await a.evaluate(() => (window as unknown as Spied).audios.forEach((audio) => audio.pause()));
+  await expect.poll(paused).toEqual([false]);
+});
+
 test("volver a oír deja el micro como estaba", async ({ browser }) => {
   const page = await enter(browser, newRoom(), "Dani");
   const live = async () => (await mics(page)).at(-1)?.enabled;

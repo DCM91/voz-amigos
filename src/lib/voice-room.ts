@@ -48,6 +48,8 @@ export interface RoomView {
   deafened: boolean;
   online: boolean;
   micLost: boolean;
+  /** El navegador no deja sonar las voces hasta que se toque la página. */
+  soundBlocked: boolean;
   /** El navegador no permite conexiones directas. */
   blocked: boolean;
   micId: string;
@@ -148,6 +150,7 @@ export class VoiceRoom {
   private micRequest = 0;
   private online = false;
   private micLost = false;
+  private soundBlocked = false;
   private blocked = false;
   private closed = false;
   private view: RoomView;
@@ -192,7 +195,10 @@ export class VoiceRoom {
       setInterval(() => this.heartbeat(), HEARTBEAT_MS),
       setInterval(() => this.updateLevels(), LEVEL_MS),
       setInterval(() => void this.measure(), STATS_MS),
+      setInterval(this.wakeSound, STATS_MS),
     ];
+    document.addEventListener("click", this.wakeSound);
+    document.addEventListener("visibilitychange", this.wakeSound);
     window.addEventListener("pagehide", this.leave);
     void this.checkBlocked();
   }
@@ -276,6 +282,8 @@ export class VoiceRoom {
     this.closed = true;
     this.timers.forEach(clearInterval);
     window.removeEventListener("pagehide", this.leave);
+    document.removeEventListener("click", this.wakeSound);
+    document.removeEventListener("visibilitychange", this.wakeSound);
     for (const id of [...this.peers.keys()]) this.removePeer(id);
     this.releaseMic();
     this.signaling.close();
@@ -457,7 +465,7 @@ export class VoiceRoom {
     pc.ontrack = ({ track }) => {
       const stream = new MediaStream([track]);
       peer.audio.srcObject = stream;
-      void peer.audio.play().catch(() => {});
+      void this.play(peer);
       peer.meter?.stop();
       peer.meter = this.createMeter(stream);
     };
@@ -535,6 +543,30 @@ export class VoiceRoom {
   }
 
   // --- Audio ---
+
+  /**
+   * El iPhone puede negarse a sonar sin un toque, o parar el sonido al recibir una llamada
+   * o cambiar de app. Se reintenta con cada toque, al volver a la página y cada pocos segundos.
+   */
+  wakeSound = () => {
+    if (this.closed) return;
+    if (this.context.state !== "running") void this.context.resume().catch(() => {});
+    for (const peer of this.peers.values())
+      if (peer.audio.srcObject && peer.audio.paused) void this.play(peer);
+  };
+
+  private async play(peer: Peer) {
+    let blocked = false;
+    try {
+      await peer.audio.play();
+    } catch (error) {
+      // Los demás errores son de cambiar de conexión a medias: no hay nada que tocar.
+      blocked = error instanceof DOMException && error.name === "NotAllowedError";
+    }
+    if (blocked === this.soundBlocked) return;
+    this.soundBlocked = blocked;
+    this.emit();
+  }
 
   private setDeafenedOnly(deafened: boolean) {
     this.deafened = deafened;
@@ -640,6 +672,7 @@ export class VoiceRoom {
       deafened: this.deafened,
       online: this.online,
       micLost: this.micLost,
+      soundBlocked: this.soundBlocked && this.peers.size > 0,
       blocked: this.blocked,
       micId: this.mic.getAudioTracks()[0]?.getSettings().deviceId ?? "",
       screen: this.screen.getView(),
