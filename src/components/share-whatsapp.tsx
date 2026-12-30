@@ -15,7 +15,7 @@ export function ShareWhatsApp({ link, locked }: { link: string; locked: boolean 
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Compartir por WhatsApp (se abre en otra pestaña)"
-      className="rounded-full bg-felt-raised px-5 py-2.5 font-semibold hover:bg-felt-deep"
+      className="rounded-full bg-felt-raised px-5 py-2.5 font-semibold hover:bg-felt-lit"
     >
       WhatsApp
     </a>

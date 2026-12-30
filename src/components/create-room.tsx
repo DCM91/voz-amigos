@@ -31,7 +31,7 @@ export function CreateRoom() {
         {KINDS.map(({ id, label, help }) => (
           <label
             key={id}
-            className="flex cursor-pointer gap-3 rounded-xl border-2 border-felt-raised px-4 py-3 hover:bg-felt-raised has-checked:border-chalk has-checked:bg-felt-raised"
+            className="flex cursor-pointer gap-3 rounded-xl border-2 border-chalk-dim/40 px-4 py-3 transition-colors hover:bg-felt-raised has-checked:border-lamp has-checked:bg-felt-raised has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-lamp"
           >
             <input
               type="radio"
@@ -42,7 +42,7 @@ export function CreateRoom() {
                 setKind(id);
                 setError("");
               }}
-              className="mt-1.5 size-4 shrink-0 accent-chalk"
+              className="mt-0.5 size-5 shrink-0 outline-none"
             />
             <span>
               <span className="block font-semibold">{label}</span>

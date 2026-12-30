@@ -1,10 +1,12 @@
+import { Brand } from "@/components/brand";
 import { CallHistory } from "@/components/call-history";
 import { CreateRoom } from "@/components/create-room";
 
 export default function Home() {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-5xl flex-col justify-center gap-8 px-6 py-12">
-      <h1 className="headline text-5xl leading-[1.05] text-balance sm:text-7xl">
+    <main className="mx-auto flex min-h-svh max-w-5xl flex-col gap-8 px-6 pt-6 pb-16">
+      <Brand />
+      <h1 className="headline mt-auto pt-6 text-[2.75rem] leading-[1.02] text-balance sm:text-7xl">
         Habla con tu grupo mientras jugáis
       </h1>
       <p className="max-w-xl text-lg text-chalk-dim">
@@ -13,6 +15,7 @@ export default function Home() {
       </p>
       <CreateRoom />
       <CallHistory />
+      <div className="mb-auto" />
     </main>
   );
 }

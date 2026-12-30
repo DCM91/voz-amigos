@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { clearData, formatDuration, useHistory } from "@/lib/call-log";
+import { hasPassword } from "@/lib/room-id";
+import { Icon } from "./icons";
 
 const dateFormat = new Intl.DateTimeFormat("es", { day: "numeric", month: "long" });
 
@@ -26,12 +28,20 @@ export function CallHistory() {
             <li key={id}>
               <Link
                 href={`/sala/${id}`}
-                className="block rounded-xl bg-felt-raised px-4 py-3 hover:bg-felt-deep"
+                className="flex items-center gap-3 rounded-xl bg-felt-raised px-4 py-3 hover:bg-felt-lit"
               >
-                <span className="block truncate font-semibold">Con {nicks.join(", ")}</span>
-                <span className="text-sm text-chalk-dim">
-                  Última llamada: {dateFormat.format(endedAt)}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">Con {nicks.join(", ")}</span>
+                  <span className="block text-sm text-chalk-dim">
+                    Última llamada: {dateFormat.format(endedAt)}
+                  </span>
                 </span>
+                {hasPassword(id) && (
+                  <>
+                    <Icon name="lock" className="size-5 text-chalk-dim" />
+                    <span className="sr-only">Sala privada</span>
+                  </>
+                )}
               </Link>
             </li>
           ))}

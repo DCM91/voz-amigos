@@ -130,5 +130,6 @@ Funciona con los planes gratuitos de Vercel (Hobby) y Supabase (Free). Al pasars
 | `src/lib/ice.ts` | Servidores STUN |
 | `src/components/room.tsx` | Entrada a la sala |
 | `src/components/call.tsx` | Pantalla de la llamada, con `screen.tsx`, `chat.tsx` y `share-whatsapp.tsx` |
+| `src/components/control-button.tsx`, `icons.tsx`, `brand.tsx` | Botones de la llamada, iconos y nombre de la web |
 | `src/components/create-room.tsx`, `call-history.tsx` | Portada |
 | `tests/llamada.spec.ts` | Pruebas |

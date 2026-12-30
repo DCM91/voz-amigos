@@ -8,6 +8,7 @@ import {
   type ScreenView,
 } from "@/lib/screen-share";
 import type { RoomView, VoiceRoom } from "@/lib/voice-room";
+import { ControlButton } from "./control-button";
 
 export function ShareButton({ room, sharing }: { room: VoiceRoom; sharing: boolean }) {
   const [failed, setFailed] = useState(false);
@@ -25,17 +26,15 @@ export function ShareButton({ room, sharing }: { room: VoiceRoom; sharing: boole
 
   return (
     <>
-      <button
-        type="button"
+      <ControlButton
+        icon="screen"
+        label={sharing ? "Dejar de compartir" : "Compartir pantalla"}
+        short="Pantalla"
+        look={sharing ? "pressed" : "normal"}
         onClick={() => (sharing ? room.screen.stop() : void start())}
-        className={`rounded-full px-6 py-3 font-semibold ${
-          sharing ? "bg-chalk text-felt-deep" : "bg-felt-raised hover:bg-felt-deep"
-        }`}
-      >
-        {sharing ? "Dejar de compartir" : "Compartir pantalla"}
-      </button>
+      />
       {failed && (
-        <p role="alert" className="text-sm text-coral">
+        <p role="alert" className="order-first basis-full text-sm text-coral">
           No se pudo capturar la pantalla. Prueba con otra ventana.
         </p>
       )}
@@ -74,7 +73,7 @@ export function ScreenNotices({ room, view }: { room: VoiceRoom; view: RoomView 
             aria-label="Calidad de tu pantalla"
             value={screen.quality}
             onChange={(event) => void room.screen.setQuality(event.target.value as Quality)}
-            className="rounded-full bg-felt-raised px-4 py-2 text-sm"
+            className="rounded-full bg-felt-raised py-2 pr-9 pl-4 text-sm pointer-coarse:text-base"
           >
             {Object.entries(QUALITIES).map(([id, { label }]) => (
               <option key={id} value={id}>
@@ -123,13 +122,13 @@ export function ScreenStage(props: { room: VoiceRoom; screen: ScreenView; nick: 
   }
 
   return (
-    <section aria-label={`Pantalla de ${nick}`} className="flex flex-col gap-3">
+    <section aria-label={`Pantalla de ${nick}`} className="screen-stage flex flex-col gap-3">
       <video
         ref={video}
         muted
         playsInline
         onDoubleClick={openFullscreen}
-        className="aspect-video max-h-[70dvh] w-full rounded-lg bg-black object-contain"
+        className="aspect-video w-full rounded-xl bg-black object-contain"
       />
       <div className="flex flex-wrap items-center gap-3">
         <p className="mr-auto min-w-0 wrap-anywhere text-chalk-dim">
@@ -141,14 +140,14 @@ export function ScreenStage(props: { room: VoiceRoom; screen: ScreenView; nick: 
         <button
           type="button"
           onClick={openFullscreen}
-          className="rounded-full bg-felt-raised px-5 py-2 font-semibold hover:bg-felt-deep"
+          className="rounded-full bg-felt-raised px-5 py-2 font-semibold hover:bg-felt-lit"
         >
           Pantalla completa
         </button>
         <button
           type="button"
           onClick={() => room.screen.unwatch()}
-          className="rounded-full bg-felt-raised px-5 py-2 font-semibold hover:bg-felt-deep"
+          className="rounded-full bg-felt-raised px-5 py-2 font-semibold hover:bg-felt-lit"
         >
           Dejar de ver
         </button>

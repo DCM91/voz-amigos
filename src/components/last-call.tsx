@@ -23,7 +23,7 @@ export function LastCall({ roomId }: { roomId: string }) {
                 <li key={self ? "yo" : `otro:${nick}`}>
                   <div className="flex justify-between gap-4">
                     <span className="truncate">{self ? "Tú" : nick}</span>
-                    <span>{share}%</span>
+                    <span className="tabular-nums">{share}%</span>
                   </div>
                   <div className="mt-1 h-2 rounded-full bg-felt-raised">
                     <div

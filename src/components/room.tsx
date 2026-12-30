@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { hasPassword, knownPassword, openRoom } from "@/lib/room-id";
 import { isLocalOnly } from "@/lib/signaling";
 import { MAX_PEOPLE, VoiceRoom } from "@/lib/voice-room";
+import { Brand } from "./brand";
 import { Call } from "./call";
 import { LastCall } from "./last-call";
 
@@ -107,8 +108,9 @@ export function Room({ roomId }: { roomId: string }) {
       {room ? (
         <Call room={room} locked={hasPassword(roomId)} onLeave={leave} />
       ) : (
-        <main className="mx-auto flex min-h-[90dvh] max-w-xl flex-col justify-center px-6 py-12">
-          <h1 className="font-display text-4xl font-bold sm:text-5xl">Entra en la sala</h1>
+        <main className="mx-auto flex min-h-svh max-w-xl flex-col px-6 pt-6 pb-16">
+          <Brand />
+          <h1 className="brand mt-auto pt-10 text-[1.75rem] sm:text-5xl">Entra en la sala</h1>
           <form onSubmit={join} className="mt-8 flex flex-col gap-3">
             <label htmlFor="nick" className="font-semibold">
               Tu apodo
@@ -151,6 +153,7 @@ export function Room({ roomId }: { roomId: string }) {
             </p>
           </form>
           <LastCall roomId={roomId} />
+          <div className="mb-auto" />
         </main>
       )}
     </>

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { MAX_TEXT, type ChatMessage } from "@/lib/chat";
 import type { RoomView, VoiceRoom } from "@/lib/voice-room";
+import { ControlButton } from "./control-button";
 
 /** Abrir y cerrar el chat, y cuántos mensajes han llegado con él cerrado. */
 export function useChatPanel(messages: ChatMessage[]) {
@@ -37,24 +38,23 @@ export function ChatButton(props: {
   const { open, unread, button, onClick } = props;
   return (
     <>
-      <button
+      <ControlButton
         ref={button}
-        type="button"
+        icon="chat"
+        label="Chat"
+        short="Chat"
+        look={open ? "pressed" : "normal"}
         onClick={onClick}
         aria-expanded={open}
         aria-controls="chat"
-        className={`flex items-center gap-2 rounded-full px-6 py-3 font-semibold ${
-          open ? "bg-chalk text-felt-deep" : "bg-felt-raised hover:bg-felt-deep"
-        }`}
       >
-        Chat
         {unread > 0 && (
-          <span className="rounded-full bg-lamp px-2 text-sm leading-6 text-felt-deep">
+          <span className="absolute top-0.5 left-1/2 ml-1 min-w-5 rounded-full bg-lamp px-1.5 text-center text-xs leading-5 text-felt-deep tabular-nums xl:static xl:ml-0 xl:text-sm xl:leading-6">
             {unread}
             <span className="sr-only"> sin leer</span>
           </span>
         )}
-      </button>
+      </ControlButton>
       <span role="status" className="sr-only">
         {unread > 0 && `Chat: ${unread} sin leer`}
       </span>
@@ -112,7 +112,15 @@ function MessageText({ text }: { text: string }) {
 function Message({ message }: { message: ChatMessage }) {
   const note = deliveryNote(message);
   return (
-    <li className={message.isPrivate ? "rounded-xl bg-chalk px-3 py-2 text-felt-deep" : "px-3"}>
+    <li
+      className={`max-w-[88%] rounded-xl px-3 py-2 ${message.mine ? "self-end" : "self-start"} ${
+        message.isPrivate
+          ? "bg-chalk text-felt-deep"
+          : message.mine
+            ? "bg-felt-raised"
+            : "bg-felt"
+      }`}
+    >
       <p
         className={`text-sm font-semibold wrap-anywhere ${message.isPrivate ? "" : "text-chalk-dim"}`}
       >
@@ -180,14 +188,14 @@ export function ChatPanel(props: {
       hidden={!open}
       tabIndex={-1}
       onKeyDown={(event) => event.key === "Escape" && onClose()}
-      className="fixed inset-0 z-10 flex flex-col gap-3 bg-felt-deep px-3 py-4 outline-none md:static md:min-h-0 md:flex-1 md:border-t-2 md:border-felt"
+      className="chat-panel fixed inset-0 z-10 flex flex-col gap-3 bg-felt-deep px-3 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] outline-none md:static md:min-h-0 md:flex-1 md:border-t-2 md:border-felt md:py-4"
     >
       <div className="flex items-center justify-between gap-3 px-3">
         <h2 className="font-semibold">Chat</h2>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-full bg-felt-raised px-4 py-2 text-sm font-semibold hover:bg-felt"
+          className="rounded-full bg-felt-raised px-4 py-2 text-sm font-semibold hover:bg-felt-lit"
         >
           Cerrar chat
         </button>
@@ -216,7 +224,7 @@ export function ChatPanel(props: {
             aria-label="Para quién"
             value={to?.id ?? ""}
             onChange={({ target }) => setTo(view.peers.find(({ id }) => id === target.value))}
-            className="min-w-0 flex-1 rounded-full bg-felt-raised px-4 py-2 text-base"
+            className="min-w-0 flex-1 rounded-full bg-felt-raised py-2 pr-9 pl-4 text-base"
           >
             <option value="">Toda la sala</option>
             {view.peers.map(({ id, nick }) => (
@@ -250,7 +258,7 @@ export function ChatPanel(props: {
           <button
             disabled={!text.trim() || left}
             aria-label={to ? "Enviar en privado" : "Enviar"}
-            className="rounded-lg bg-lamp px-4 font-semibold text-felt-deep hover:bg-chalk disabled:opacity-60"
+            className="rounded-lg bg-lamp px-4 font-semibold text-felt-deep hover:bg-chalk disabled:bg-felt-raised disabled:text-chalk-dim"
           >
             Enviar
           </button>

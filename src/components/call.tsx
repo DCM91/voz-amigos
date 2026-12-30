@@ -1,8 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from "react";
 import type { PeerView, VoiceRoom } from "@/lib/voice-room";
 import { ChatButton, ChatPanel, useChatPanel } from "./chat";
+import { ControlButton } from "./control-button";
+import { Icon } from "./icons";
 import { ScreenNotices, ScreenStage, ShareButton } from "./screen";
 import { ShareWhatsApp } from "./share-whatsapp";
 
@@ -25,7 +33,7 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
 
   return (
     <main className="flex min-h-dvh flex-col md:grid md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[auto_auto_1fr_auto]">
-      <header className="flex flex-wrap items-center justify-between gap-4 px-6 pt-8 md:px-10">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 pt-[calc(1.25rem+env(safe-area-inset-top))] md:px-10 md:pt-8">
         <h1 className="text-lg text-chalk-dim">
           {view.peers.length === 0
             ? "Estás solo en la sala"
@@ -59,7 +67,7 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
           )}
           {view.micLost && (
             <p className="mt-4 text-coral">
-              Se ha desconectado tu micro. Elige otro abajo.
+              Se ha desconectado tu micro. Elige otro en la lista de participantes.
             </p>
           )}
         </div>
@@ -67,11 +75,17 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
       </div>
 
       {view.peers.length === 0 ? (
-        <p className="self-center px-6 py-10 text-lg text-chalk-dim md:px-10">
+        <div className="voice-stage flex min-w-0 flex-col justify-center px-6 py-8 [--people:1] md:px-10">
+          {/* Verse crecer al hablar sirve para comprobar el micro. */}
+          <div aria-hidden="true">
+            <VoiceName room={room} id={view.selfId} nick={view.nick} />
+          </div>
+          <p className="mt-3 max-w-xl text-lg text-pretty text-chalk-dim">
           {locked
             ? "Pasa a tu grupo el link y la contraseña: el link no la incluye. Aparecerán aquí al entrar."
             : "Copia el link y pásaselo a tu grupo. Aparecerán aquí al entrar."}
-        </p>
+          </p>
+        </div>
       ) : watched ? (
         <div className="flex min-w-0 flex-col justify-center gap-5 px-3 pt-6 md:px-10 md:py-6">
           <ScreenStage room={room} screen={view.screen} nick={watched.nick} />
@@ -86,7 +100,8 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
         // El panel ya da esta información; aquí solo se ve quién habla.
         <div
           aria-hidden="true"
-          className="hidden min-w-0 flex-col justify-center gap-6 px-10 py-10 md:flex"
+          style={{ "--people": view.peers.length + 1 } as CSSProperties}
+          className="voice-stage hidden min-w-0 flex-col justify-center px-10 py-6 md:flex"
         >
           <VoiceName room={room} id={view.selfId} nick={view.nick} />
           {view.peers.map((peer) => (
@@ -103,10 +118,16 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
           <h2 className="px-3 pb-3 font-semibold">Participantes</h2>
           <ul className="flex flex-col gap-1">
             <li className="px-3 py-2">
-              <PanelName room={room} id={view.selfId} nick={view.nick} />
-              <p className="text-sm text-chalk-dim">
-                {view.muted ? "Tú, con el micro silenciado" : "Tú"}
-              </p>
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <PanelName room={room} id={view.selfId} nick={view.nick} />
+                  <p className="text-sm text-chalk-dim">
+                    {view.muted ? "Tú, con el micro silenciado" : "Tú"}
+                  </p>
+                </div>
+                {view.muted && <Icon name="micOff" className="size-5 text-coral" />}
+              </div>
+              <MicPicker room={room} micId={view.micId} />
             </li>
             {view.peers.map((peer) => (
               <PeerRow key={peer.id} room={room} peer={peer} />
@@ -116,18 +137,20 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
         <ChatPanel room={room} view={view} open={chat.open} onClose={chat.close} />
       </div>
 
-      <footer className="sticky bottom-0 flex flex-wrap items-center gap-3 bg-felt px-6 py-5 md:row-start-4 md:px-10">
-        <ToggleButton
-          pressed={view.muted}
+      <footer className="sticky bottom-0 flex flex-wrap items-stretch gap-1 bg-felt-deep px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] xl:gap-3 xl:px-6 xl:py-4 md:row-start-4 md:px-10">
+        <ControlButton
+          icon={view.muted ? "micOff" : "mic"}
+          label={view.muted ? "Activar micro" : "Silenciar micro"}
+          short="Micro"
+          look={view.muted ? "pressed" : "normal"}
           onClick={() => room.setMuted(!view.muted)}
-          label="Silenciar micro"
-          pressedLabel="Activar micro"
         />
-        <ToggleButton
-          pressed={view.deafened}
+        <ControlButton
+          icon={view.deafened ? "soundOff" : "sound"}
+          label={view.deafened ? "Volver a oír" : "Dejar de oír"}
+          short="Oír"
+          look={view.deafened ? "pressed" : "normal"}
           onClick={() => room.setDeafened(!view.deafened)}
-          label="Dejar de oír"
-          pressedLabel="Volver a oír"
         />
         <ShareButton room={room} sharing={view.screen.sharing} />
         <ChatButton
@@ -136,14 +159,14 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
           button={chat.button}
           onClick={chat.toggle}
         />
-        <MicPicker room={room} micId={view.micId} />
-        <button
-          type="button"
+        <ControlButton
+          icon="leave"
+          label="Salir"
+          short="Salir"
+          look="leave"
+          className="xl:ml-auto"
           onClick={onLeave}
-          className="rounded-full bg-coral px-6 py-3 font-semibold text-felt-deep hover:bg-chalk sm:ml-auto"
-        >
-          Salir
-        </button>
+        />
       </footer>
     </main>
   );
@@ -166,7 +189,7 @@ function VoiceName({ room, id, nick, small }: NameProps & { small?: boolean }) {
   return (
     <p
       ref={ref}
-      className={`voice-name truncate leading-tight ${small ? "text-2xl" : "text-5xl lg:text-6xl"}`}
+      className={`voice-name truncate leading-[1.25] ${small ? "text-2xl" : ""}`}
     >
       {nick}
     </p>
@@ -176,7 +199,7 @@ function VoiceName({ room, id, nick, small }: NameProps & { small?: boolean }) {
 function PanelName({ room, id, nick }: NameProps) {
   const ref = useLevel<HTMLSpanElement>(room, id);
   return (
-    <span ref={ref} className="block truncate text-lg font-semibold data-speaking:text-lamp">
+    <span ref={ref} className="voice-name panel-name block truncate text-2xl md:text-lg">
       {nick}
     </span>
   );
@@ -215,13 +238,11 @@ function PeerRow({ room, peer }: { room: VoiceRoom; peer: PeerView }) {
               {peerNote(peer)}
             </span>
           </span>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 12 8"
-            className="w-3 fill-none stroke-chalk-dim stroke-2 group-open:rotate-180"
-          >
-            <path d="M1 1.5 6 6.5 11 1.5" />
-          </svg>
+          {peer.muted && <Icon name="micOff" className="size-5 text-coral" />}
+          <Icon
+            name="chevron"
+            className="size-5 text-chalk-dim transition-transform duration-150 group-open:rotate-180"
+          />
         </summary>
         <div className="flex flex-col gap-4 px-3 pt-2 pb-4">
           {adjustable && (
@@ -234,6 +255,7 @@ function PeerRow({ room, peer }: { room: VoiceRoom; peer: PeerView }) {
                 step={0.05}
                 value={peer.volume}
                 aria-label={`Volumen de ${peer.nick}`}
+                style={{ "--value": `${peer.volume * 100}%` } as CSSProperties}
                 onChange={(event) => room.setVolume(peer.id, event.target.valueAsNumber)}
               />
             </label>
@@ -251,27 +273,6 @@ function PeerRow({ room, peer }: { room: VoiceRoom; peer: PeerView }) {
         </div>
       </details>
     </li>
-  );
-}
-
-function ToggleButton(props: {
-  pressed: boolean;
-  onClick: () => void;
-  label: string;
-  pressedLabel: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={props.onClick}
-      className={`rounded-full px-6 py-3 font-semibold ${
-        props.pressed
-          ? "bg-chalk text-felt-deep"
-          : "bg-felt-raised hover:bg-felt-deep"
-      }`}
-    >
-      {props.pressed ? props.pressedLabel : props.label}
-    </button>
   );
 }
 
@@ -304,7 +305,7 @@ function MicPicker({ room, micId }: { room: VoiceRoom; micId: string }) {
         aria-label="Micro"
         value={micId}
         onChange={(event) => void change(event.target.value)}
-        className="max-w-56 rounded-full bg-felt-raised px-5 py-3.5 text-sm"
+        className="mt-2 w-full rounded-full bg-felt-raised py-2 pr-9 pl-4 text-sm pointer-coarse:text-base"
       >
         {mics.map((mic) => (
           <option key={mic.deviceId} value={mic.deviceId}>
@@ -313,7 +314,7 @@ function MicPicker({ room, micId }: { room: VoiceRoom; micId: string }) {
         ))}
       </select>
       {failed && (
-        <p role="alert" className="text-sm text-coral">
+        <p role="alert" className="mt-2 text-sm text-coral">
           No se pudo abrir ese micro. Elige otro.
         </p>
       )}
