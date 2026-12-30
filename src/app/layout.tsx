@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Anybody, Figtree } from "next/font/google";
 import "./globals.css";
 
@@ -19,6 +19,11 @@ export const metadata: Metadata = {
   robots: { index: false },
   // El link de la sala es la llave: no se filtra a otras webs.
   referrer: "no-referrer",
+};
+
+export const viewport: Viewport = {
+  // En Android, el teclado encoge la página en vez de tapar el campo del chat.
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

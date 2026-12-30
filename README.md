@@ -5,6 +5,7 @@ Llamadas de voz en grupo desde el navegador. Se crea una sala, se pasa el link y
 - **Salas:** públicas (basta el link) o privadas (link y contraseña).
 - **Voz:** WebRTC, directa entre los participantes (malla). Máximo 8 personas por sala.
 - **Pantalla:** hasta 1080p y 60 fps, en conexiones aparte de la voz. Solo se envía a quien pulsa "Ver pantalla".
+- **Chat:** mensajes a toda la sala o privados a una persona, directos entre navegadores por la conexión de voz. No se guardan: quien entra después no ve lo anterior y, al salir, se borran.
 - **Señalización:** Supabase Realtime (Broadcast y Presence). Solo pone en contacto a los navegadores.
 - **Web:** Next.js, Tailwind y Vercel.
 
@@ -52,6 +53,7 @@ El plan gratuito pausa los proyectos tras una semana sin uso; se reactivan desde
 - Los fps de la pantalla compartida los limita la captura del navegador: en Chrome para Windows, unos 48 con una ventana de 1080p, entre 32 y 40 con una pantalla 4K y 60 con una pestaña.
 - Quien comparte sube una copia del vídeo por espectador (hasta 12 Mbps cada una).
 - La pantalla se comparte sin sonido, y desde el móvil solo se puede ver.
+- El chat pide confirmación a cada destinatario. Si alguien no confirma (sin conexión o con una versión antigua de la web), se avisa a quien escribe, pero el mensaje no se reenvía.
 - El navegador no permite pulsar para hablar con el juego en primer plano.
 
 ## Código
@@ -60,5 +62,6 @@ El plan gratuito pausa los proyectos tras una semana sin uso; se reactivan desde
 - `src/lib/signaling.ts`: mensajes entre navegadores (Supabase o local).
 - `src/lib/voice-room.ts`: conexiones, audio y estado de la sala.
 - `src/lib/screen-share.ts`: compartir y ver pantallas.
+- `src/lib/chat.ts`: mensajes de texto y su confirmación.
 - `src/lib/call-log.ts`: historial y resumen de llamadas, guardados solo en el navegador.
 - `src/components/`: entrada y pantalla de la llamada.

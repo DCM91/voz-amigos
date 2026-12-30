@@ -14,11 +14,17 @@ function spy() {
   w.pcs = [];
   w.audios = [];
   w.mics = [];
+  w.chat = [];
   const PeerConnection = window.RTCPeerConnection;
   window.RTCPeerConnection = class extends PeerConnection {
     constructor(config?: RTCConfiguration) {
       super(config);
       w.pcs.push(this);
+    }
+    createDataChannel(label: string, options?: RTCDataChannelInit) {
+      const channel = super.createDataChannel(label, options);
+      channel.addEventListener?.("message", ({ data }) => w.chat.push(String(data)));
+      return channel;
     }
   };
   const NativeAudio = window.Audio;
@@ -55,6 +61,8 @@ interface Spied {
   pcs: RTCPeerConnection[];
   audios: HTMLAudioElement[];
   mics: MediaStreamTrack[];
+  /** Lo que llega por el chat, sin procesar. */
+  chat: string[];
   screens: MediaStreamTrack[];
 }
 
@@ -355,6 +363,197 @@ test("una sala pública se crea sin contraseña", async ({ page }) => {
   }).toPass();
   await expect(page.getByLabel("Tu apodo")).toBeVisible();
   await expect(page.getByLabel("Contraseña de la sala")).toHaveCount(0);
+});
+
+/** Abre el chat si está cerrado y escribe; sin destinatario, a toda la sala. */
+async function write(page: Page, text: string, to?: string) {
+  const chat = page.getByRole("region", { name: "Chat", exact: true });
+  if (!(await chat.isVisible())) await page.getByRole("button", { name: /^Chat/ }).click();
+  await chat
+    .getByLabel("Para quién")
+    .selectOption({ label: to ? `Solo ${to}` : "Toda la sala" });
+  await chat.getByRole("textbox").fill(text);
+  await chat.getByRole("textbox").press("Enter");
+}
+
+const messages = (page: Page) => page.getByRole("log", { name: "Mensajes" }).getByRole("listitem");
+const unread = (page: Page, amount: number) =>
+  expect(button(page, `Chat ${amount} sin leer`)).toBeVisible();
+/** Todo lo que ha llegado a este navegador por el chat, se vea o no. */
+const rawChat = (page: Page) =>
+  page.evaluate(() => (window as unknown as Spied).chat.join("\n"));
+
+test("el chat llega a toda la sala y lo privado solo a su destinatario", async ({ browser }) => {
+  const room = newRoom();
+  const dani = await newPage(browser);
+  const sent: string[] = [];
+  dani.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => sent.push(String(payload))),
+  );
+  await dani.goto(room);
+  await fillAndEnter(dani, "Dani");
+  const marta = await enter(browser, room, "Marta");
+  const leo = await enter(browser, room, "Leo");
+  await expect(dani.getByText(/^Conectado, \d+ ms$/)).toHaveCount(2);
+
+  await write(dani, "hola a todos <b>ya</b>");
+  await unread(marta, 1);
+  await unread(leo, 1);
+  await write(dani, "secreto para Marta", "Marta");
+  await unread(marta, 2);
+  await expect(messages(dani).last()).toContainText("Privado: tú a Marta");
+
+  await button(marta, "Chat 2 sin leer").click();
+  await expect(messages(marta)).toHaveText([
+    "Danihola a todos <b>ya</b>",
+    "Privado: Dani a tisecreto para Marta",
+  ]);
+  await write(marta, "respuesta privada", "Dani");
+  await write(marta, "mira https://example.com/a?b=1. Y javascript:alert(1)");
+  await expect(messages(dani)).toHaveCount(4);
+  const link = messages(dani).last().getByRole("link");
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveAttribute("href", "https://example.com/a?b=1");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+
+  // El último mensaje a la sala ya ha llegado: lo privado, de llegar, estaría antes.
+  await unread(leo, 2);
+  expect(await rawChat(marta)).toContain("secreto");
+  expect(await rawChat(leo)).toContain("hola a todos");
+  expect(await rawChat(leo)).not.toMatch(/secreto|privada/);
+  // El chat no pasa por el servidor.
+  expect(sent.length).toBeGreaterThan(0);
+  expect(sent.join("\n")).not.toMatch(/hola a todos|secreto/);
+  expect(await dani.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
+    /hola a todos|secreto/,
+  );
+  await expect(dani.getByText("Puede que no haya llegado")).toHaveCount(0);
+
+  // Con el chat, la voz sigue yendo en paquetes de 10 ms: unos 100 por segundo.
+  const packets = () =>
+    dani.evaluate(async () => {
+      const pc = (window as unknown as Spied).pcs.find((p) => p.connectionState === "connected")!;
+      const entries = [...(await pc.getStats()).values()];
+      const voice = entries.find((entry) => entry.type === "inbound-rtp");
+      return { total: voice.packetsReceived as number, at: voice.timestamp as number };
+    });
+  const before = await packets();
+  await dani.waitForTimeout(2000);
+  const after = await packets();
+  expect(((after.total - before.total) * 1000) / (after.at - before.at)).toBeGreaterThan(80);
+});
+
+test("el chat funciona al salir y volver, y lo privado no cambia de destino solo", async ({ browser }) => {
+  const room = newRoom();
+  const dani = await enter(browser, room, "Dani");
+  const marta = await enter(browser, room, "Marta");
+  const leo = await enter(browser, room, "Leo");
+  await count(dani, 3);
+  await write(dani, "antes", "Marta");
+  await unread(marta, 1);
+  await dani.getByRole("textbox").fill("sigue siendo secreto");
+
+  await button(marta, "Salir").click();
+  await expect(dani.getByText("Marta ha salido de la sala")).toBeVisible();
+  await expect(button(dani, "Enviar en privado")).toBeDisabled();
+  await dani.getByRole("textbox").press("Enter");
+
+  await button(marta, "Entrar").click();
+  await count(dani, 3);
+  await write(dani, "después", "Marta");
+  await unread(marta, 1);
+  await write(marta, "a todos");
+  await unread(leo, 1);
+  // Al salir se perdió lo anterior.
+  await expect(messages(marta)).toHaveText(["Privado: Dani a tidespués", "Túa todos"]);
+  await expect(messages(dani)).toHaveCount(3);
+  expect(await rawChat(leo)).not.toMatch(/antes|secreto|después/);
+});
+
+test("avisa si un mensaje no llega y el chat vuelve al rehacerse la conexión", async ({ browser }) => {
+  test.setTimeout(100_000);
+  const room = newRoom();
+  const dani = await enter(browser, room, "Dani");
+  await write(dani, "¿hay alguien?");
+  await expect(messages(dani).last()).toContainText("no había nadie más");
+  const marta = await enter(browser, room, "Marta");
+  await expect(dani.getByText(/^Conectado, \d+ ms$/)).toBeVisible();
+
+  // Se corta la conexión sin despedirse: hay que empezar una sesión nueva.
+  await marta.evaluate(() => (window as unknown as Spied).pcs.forEach((pc) => pc.close()));
+  await write(dani, "perdido");
+  await expect(messages(dani).last()).toContainText("Puede que no haya llegado a Marta");
+  await expect(dani.getByText(/^Conectado, \d+ ms$/)).toBeVisible({ timeout: 60_000 });
+  await write(dani, "de vuelta");
+  await unread(marta, 1);
+  expect(await rawChat(marta)).not.toContain("perdido");
+});
+
+test("avisa si el otro usa una versión de la web sin chat", async ({ browser }) => {
+  const room = newRoom();
+  const dani = await enter(browser, room, "Dani");
+  const marta = await newPage(browser);
+  // Así se comporta la versión antigua: no añade el canal a la conexión.
+  await marta.addInitScript(() => {
+    RTCPeerConnection.prototype.createDataChannel = () => ({}) as RTCDataChannel;
+  });
+  await marta.goto(room);
+  await fillAndEnter(marta, "Marta");
+  await expect(dani.getByText(/^Conectado, \d+ ms$/)).toBeVisible();
+  await write(dani, "hola");
+  await expect(messages(dani).last()).toContainText("Puede que no haya llegado a Marta");
+  await expect.poll(async () => (await energy(dani)).some((e) => e > 0)).toBe(true);
+});
+
+test("Chrome y Firefox chatean", async ({ browser }) => {
+  test.skip(!existsSync(firefox.executablePath()), "Falta: npx playwright install firefox");
+  const other = await launchFirefox();
+  try {
+    // Dos salas para que cada navegador entre primero una vez.
+    const chat = async (first: Browser, second: Browser) => {
+      const room = newRoom();
+      const a = await enter(first, room, "Primero");
+      const b = await enter(second, room, "Segundo");
+      await count(a, 2);
+      await write(a, "para todos");
+      await unread(b, 1);
+      await write(b, "solo para ti", "Primero");
+      await expect(messages(a).last()).toHaveText("Privado: Segundo a tisolo para ti");
+      await a.waitForTimeout(8500);
+      for (const page of [a, b])
+        await expect(page.getByText("Puede que no haya llegado")).toHaveCount(0);
+    };
+    await Promise.all([chat(browser, other), chat(other, browser)]);
+  } finally {
+    await other.close();
+  }
+});
+
+test("en móvil el chat ocupa la pantalla y se maneja con teclado", async ({ browser }) => {
+  const room = newRoom();
+  const marta = await enter(browser, room, "NombreLarguisimoDe24Letr");
+  const page = await enter(browser, room, "Dani");
+  await count(marta, 2);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await button(page, "Chat").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox")).toBeFocused();
+  await page.keyboard.type("uno");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("dos");
+  await page.keyboard.press("Enter");
+  await expect(messages(page)).toHaveCount(1);
+  for (let i = 0; i < 12; i++) await write(marta, "x".repeat(200), "Dani");
+  await expect(messages(page)).toHaveCount(13);
+  await expect(messages(page).last()).toBeInViewport();
+  await expect(button(page, "Enviar")).toBeInViewport({ ratio: 1 });
+  await expect(button(page, "Cerrar chat")).toBeInViewport({ ratio: 1 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Chat")).toBeFocused();
+  await expect(page.getByRole("log")).toBeHidden();
 });
 
 test("un link incorrecto avisa", async ({ page }) => {
