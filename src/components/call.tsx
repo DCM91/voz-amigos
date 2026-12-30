@@ -140,6 +140,20 @@ export function Call(props: { room: VoiceRoom; locked: boolean; onLeave: () => v
                 {view.muted && <Icon name="micOff" className="size-5 text-coral" />}
               </div>
               <MicPicker room={room} micId={view.micId} />
+              <label className="mt-2 flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm">
+                Quitar ruido de fondo
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={view.cleanNoise}
+                  onChange={(event) => room.setCleanNoise(event.target.checked)}
+                />
+              </label>
+              {view.noiseFailed && (
+                <p role="status" className="text-sm text-coral">
+                  No se pudo quitar el ruido. Tus amigos te oyen igual.
+                </p>
+              )}
             </li>
             {view.peers.map((peer) => (
               <PeerRow key={peer.id} room={room} peer={peer} />

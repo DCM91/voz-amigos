@@ -132,6 +132,9 @@ const mics = (page: Page) =>
     (window as unknown as Spied).mics.map(({ enabled, readyState }) => ({ enabled, readyState })),
   );
 
+/** El micro de mentira de Chrome da pitidos, y el filtro los quita porque no son voz. */
+const noiseFilter = (page: Page) => page.getByRole("switch", { name: "Quitar ruido de fondo" });
+
 const count = (page: Page, people: number) =>
   expect(page.getByRole("heading", { level: 1 })).toHaveText(
     people === 1 ? "Estás solo en la sala" : `${people} en la sala`,
@@ -165,6 +168,7 @@ test("tres personas se oyen y quien silencia su micro deja de oírse", async ({ 
   }
   await expect(dani.getByText(/^Conectado, \d+ ms$/)).toHaveCount(2);
 
+  for (const page of [marta, leo]) await noiseFilter(page).click();
   await button(marta, "Silenciar micro").click();
   await expect(dani.getByText(/^Micro silenciado/)).toBeVisible();
   await dani.waitForTimeout(1500);
@@ -247,6 +251,73 @@ test("si el navegador para el sonido, avisa y se activa con un toque", async ({ 
   // Si se para a media llamada, vuelve solo.
   await a.evaluate(() => (window as unknown as Spied).audios.forEach((audio) => audio.pause()));
   await expect.poll(paused).toEqual([false]);
+});
+
+/** Un micro que solo capta a alguien tecleando. */
+function typing() {
+  const { mediaDevices } = navigator;
+  mediaDevices.getUserMedia = async () => {
+    const context = new AudioContext();
+    const { sampleRate } = context;
+    const keys = context.createBuffer(1, sampleRate * 2, sampleRate);
+    const samples = keys.getChannelData(0);
+    for (let start = 0; start < samples.length; start += Math.round(sampleRate * 0.17)) {
+      const pitch = 2000 + 2000 * Math.random();
+      for (let i = 0; i < sampleRate * 0.05 && start + i < samples.length; i++) {
+        const time = i / sampleRate;
+        samples[start + i] =
+          0.2 * (Math.random() * 2 - 1) * Math.exp(-time / 0.004) +
+          0.12 * Math.sin(2 * Math.PI * pitch * time) * Math.exp(-time / 0.006);
+      }
+    }
+    const source = new AudioBufferSourceNode(context, { buffer: keys, loop: true });
+    const output = context.createMediaStreamDestination();
+    source.connect(output);
+    source.start();
+    return output.stream;
+  };
+}
+
+test("el teclado no llega a los demás salvo que se quite el filtro", async ({ browser }) => {
+  const room = newRoom();
+  const marta = await enter(browser, room, "Marta");
+  const dani = await newPage(browser);
+  await dani.addInitScript(typing);
+  await dani.goto(room);
+  await fillAndEnter(dani, "Dani");
+  await expect(marta.getByText(/^Conectado, \d+ ms$/)).toBeVisible();
+
+  const heard = async () => {
+    // Deja pasar lo que quede del estado anterior.
+    await marta.waitForTimeout(1500);
+    const [before] = await energy(marta);
+    await marta.waitForTimeout(2000);
+    return (await energy(marta))[0] - before;
+  };
+  const filter = noiseFilter(dani);
+  await expect(filter).toBeChecked();
+  const clean = await heard();
+  await filter.click();
+  await expect(filter).not.toBeChecked();
+  const noisy = await heard();
+  expect(noisy).toBeGreaterThan(1e-5);
+  expect(clean).toBeLessThan(noisy / 100);
+
+  // Se recuerda para la próxima llamada.
+  await button(dani, "Salir").click();
+  await button(dani, "Entrar").click();
+  await expect(filter).not.toBeChecked();
+});
+
+test("si el filtro de ruido no carga, avisa y la voz sigue", async ({ browser }) => {
+  const room = newRoom();
+  const marta = await enter(browser, room, "Marta");
+  const dani = await newPage(browser);
+  await dani.route("**/ruido/rnnoise.wasm", (route) => route.abort());
+  await dani.goto(room);
+  await fillAndEnter(dani, "Dani");
+  await expect(dani.getByText("No se pudo quitar el ruido")).toBeVisible();
+  await expect.poll(async () => (await energy(marta)).some((e) => e > 0)).toBe(true);
 });
 
 test("volver a oír deja el micro como estaba", async ({ browser }) => {
@@ -679,8 +750,9 @@ test("avisa si el navegador bloquea las llamadas directas", async ({ browser }) 
 test("guarda el resumen y el historial, y se pueden borrar", async ({ browser }) => {
   const room = newRoom();
   const dani = await enter(browser, room, "Dani");
-  await enter(browser, room, "Marta");
+  const marta = await enter(browser, room, "Marta");
   await expect(dani.getByText(/^Conectado, \d+ ms$/)).toBeVisible();
+  await noiseFilter(marta).click();
   await dani.waitForTimeout(4000);
   await button(dani, "Salir").click();
 

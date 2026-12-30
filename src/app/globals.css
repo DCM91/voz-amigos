@@ -94,6 +94,33 @@
     background: var(--color-felt-deep);
   }
 
+  /* Interruptor: la bola es un degradado que se desplaza. */
+  input[role="switch"] {
+    appearance: none;
+    flex-shrink: 0;
+    width: 2.75rem;
+    height: 1.5rem;
+    border-radius: 1rem;
+    cursor: pointer;
+    background: radial-gradient(circle, var(--color-chalk-dim) 0.5rem, transparent 0.55rem) -0.625rem
+      0 no-repeat var(--color-felt-lit);
+    transition:
+      background-color 150ms ease,
+      background-position 150ms var(--ease-out-strong);
+  }
+
+  input[role="switch"]:checked {
+    background-image: radial-gradient(circle, var(--color-felt-deep) 0.5rem, transparent 0.55rem);
+    background-color: var(--color-lamp);
+    background-position-x: 0.625rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    input[role="switch"] {
+      transition: none;
+    }
+  }
+
   select {
     appearance: none;
     text-overflow: ellipsis;

@@ -11,6 +11,7 @@ El repositorio y algunos nombres internos siguen siendo `voz-amigos`, el nombre 
 - **Salas:** públicas (basta el link) o privadas (link y contraseña). Máximo 8 personas.
 - **Invitar:** se copia el link o se comparte por WhatsApp, en la app o en WhatsApp Web. El mensaje nunca incluye la contraseña.
 - **Voz:** directa entre los participantes. Se puede silenciar el micro, dejar de oír a todos, y silenciar o cambiar el volumen de cada persona solo para uno mismo.
+- **Ruido:** el teclado y el ruido de fondo se quitan antes de enviar la voz. Viene activado y cada uno lo puede quitar en su micro.
 - **Pantalla:** hasta 1080p y 60 fps. Solo se envía a quien pulsa "Ver pantalla", y pueden compartir varios a la vez.
 - **Chat:** mensajes a toda la sala o privados a una persona. No se guardan: quien entra después no ve lo anterior y, al salir, se borran.
 - **Historial:** salas recientes, tiempo hablado y resumen de la última llamada.
@@ -18,6 +19,7 @@ El repositorio y algunos nombres internos siguen siendo `voz-amigos`, el nombre 
 ## Cómo funciona
 
 - **Conexiones:** cada navegador se conecta por WebRTC con todos los demás (malla), sin servidor de audio ni de vídeo. El chat va por la conexión de voz; la pantalla, por conexiones aparte, para que un fallo de vídeo no corte la voz.
+- **Ruido:** cada navegador limpia su propio micro con [RNNoise](https://github.com/xiph/rnnoise), sin servidor. Son casi 3 MB que se descargan al entrar en la sala; hasta entonces, o si falla, se envía la voz normal.
 - **Señalización:** Supabase Realtime (Broadcast y Presence) pone en contacto a los navegadores. No hay tablas.
 - **Salas privadas:** de la contraseña sale (con PBKDF2) el canal secreto donde se encuentran los participantes. La contraseña no viaja nunca, y sin ella el link lleva a un aviso de error.
 - **Vídeo:** si la gráfica comprime H.264, se usa ese formato para no cargar el procesador. Si no, decide el navegador.
@@ -30,7 +32,7 @@ El repositorio y algunos nombres internos siguen siendo `voz-amigos`, el nombre 
 | Los participantes | La voz, la pantalla y los mensajes que se les envían, el apodo y la IP de los demás |
 | Supabase | Apodos, si se está silenciado o compartiendo y los datos de conexión, que incluyen la IP |
 | Servidores STUN (Cloudflare y Google) | La IP de quien se conecta |
-| El propio navegador | El apodo y el historial (`localStorage`) y el resumen de la última llamada (`sessionStorage`). Se borran con "Borrar mis datos" |
+| El propio navegador | El apodo, el historial y si se ha quitado el filtro de ruido (`localStorage`) y el resumen de la última llamada (`sessionStorage`). Se borran con "Borrar mis datos" |
 
 La voz, la pantalla y el chat van cifrados entre navegadores y no pasan por Supabase ni por Vercel.
 
@@ -94,6 +96,12 @@ Funciona con los planes gratuitos de Vercel (Hobby) y Supabase (Free). Al pasars
 - Si el navegador bloquea WebRTC (por ejemplo, Opera con "Desactivar UDP sin proxy"), no hay llamada: la app avisa.
 - Si alguien cierra la pestaña justo después de entrar, puede tardar más de un minuto y medio en desaparecer de la sala.
 
+**Ruido**
+
+- El filtro añade entre 50 y 60 ms de retraso a la voz (medido en Chrome para Windows). Quien quiera el mínimo puede quitarlo.
+- Solo limpia el micro de quien lo tiene: si se oye el teclado de alguien, es esa persona quien debe tener la versión nueva y el filtro puesto.
+- Mientras se habla y se teclea a la vez, el tecleo baja, pero no desaparece del todo.
+
 **Salas**
 
 - Quien tenga el link (y la contraseña, si la sala tiene) puede entrar y hacerse pasar por otro participante. No se puede expulsar a nadie.
@@ -122,6 +130,7 @@ Funciona con los planes gratuitos de Vercel (Hobby) y Supabase (Free). Al pasars
 | Archivo | Qué contiene |
 | --- | --- |
 | `src/lib/voice-room.ts` | Conexiones de voz, audio y estado de la sala |
+| `src/lib/noise-filter.ts`, `public/ruido/` | Filtro de ruido. `rnnoise.wasm` viene de otro proyecto: ver `LICENCIAS.txt` |
 | `src/lib/signaling.ts` | Mensajes entre navegadores (Supabase o local) |
 | `src/lib/room-id.ts` | Ids de sala y contraseñas |
 | `src/lib/screen-share.ts` | Compartir y ver pantallas |

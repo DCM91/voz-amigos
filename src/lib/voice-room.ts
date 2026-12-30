@@ -1,6 +1,12 @@
 import { saveCall, type Speaker } from "./call-log";
 import { Chat, type ChatMessage } from "./chat";
 import { ICE_SERVERS } from "./ice";
+import {
+  openNoiseFilter,
+  readCleanNoise,
+  saveCleanNoise,
+  type NoiseFilter,
+} from "./noise-filter";
 import { ScreenShare, type ScreenView } from "./screen-share";
 import {
   openSignaling,
@@ -53,6 +59,10 @@ export interface RoomView {
   /** El navegador no permite conexiones directas. */
   blocked: boolean;
   micId: string;
+  /** Quitar el ruido de fondo de mi micro. */
+  cleanNoise: boolean;
+  /** Se ha pedido quitar el ruido, pero este navegador no puede. */
+  noiseFailed: boolean;
   screen: ScreenView;
   chat: ChatMessage[];
   peers: PeerView[];
@@ -140,6 +150,7 @@ export class VoiceRoom {
   private readonly signaling: Signaling;
   private readonly timers: ReturnType<typeof setInterval>[];
   private selfMeter: Meter;
+  private metered?: MediaStreamTrack;
   private muted = false;
   private deafened = false;
   /** Por apodo, para que quien sale y vuelve no cuente dos veces. */
@@ -150,6 +161,10 @@ export class VoiceRoom {
   private micRequest = 0;
   private online = false;
   private micLost = false;
+  private cleanNoise = readCleanNoise();
+  private noiseFailed = false;
+  private noiseFilter?: NoiseFilter;
+  private noiseRequest = 0;
   private soundBlocked = false;
   private blocked = false;
   private closed = false;
@@ -201,6 +216,7 @@ export class VoiceRoom {
     document.addEventListener("visibilitychange", this.wakeSound);
     window.addEventListener("pagehide", this.leave);
     void this.checkBlocked();
+    void this.openFilter();
   }
 
   // --- Interfaz para React ---
@@ -265,14 +281,14 @@ export class VoiceRoom {
     this.micLost = false;
     this.selfMeter = this.createMeter(mic);
     this.watchMic();
-    const [track] = mic.getAudioTracks();
-    track.enabled = !this.muted;
-    await Promise.all(
-      [...this.peers.values()].map((peer) =>
-        peer.pc?.getSenders()[0]?.replaceTrack(track),
-      ),
-    );
-    this.emit();
+    mic.getAudioTracks()[0].enabled = !this.muted;
+    void this.openFilter();
+  }
+
+  setCleanNoise(clean: boolean) {
+    this.cleanNoise = clean;
+    saveCleanNoise(clean);
+    void this.openFilter();
   }
 
   leave = () => {
@@ -452,7 +468,7 @@ export class VoiceRoom {
     peer.status = "connecting";
     peer.ping = undefined;
 
-    const sender = pc.addTrack(this.mic.getAudioTracks()[0], this.mic);
+    const sender = pc.addTrack(this.voiceTrack(), this.mic);
     this.chat.connect(peer.id, pc);
 
     pc.onicecandidate = ({ candidate }) => {
@@ -553,6 +569,7 @@ export class VoiceRoom {
     if (this.context.state !== "running") void this.context.resume().catch(() => {});
     for (const peer of this.peers.values())
       if (peer.audio.srcObject && peer.audio.paused) void this.play(peer);
+    this.sendVoice();
   };
 
   private async play(peer: Peer) {
@@ -590,7 +607,57 @@ export class VoiceRoom {
     };
   }
 
+  /** La voz limpia si el filtro funciona; si no, la del micro. Nunca silencio. */
+  private voiceTrack() {
+    return this.noiseFilter?.running() ? this.noiseFilter.track : this.mic.getAudioTracks()[0];
+  }
+
+  private sendVoice = () => {
+    if (this.closed) return;
+    const track = this.voiceTrack();
+    if (this.metered !== track) {
+      // Mi nivel es el de lo que oyen los demás: si el teclado no pasa, mi nombre no se mueve.
+      this.selfMeter.stop();
+      this.selfMeter = this.createMeter(new MediaStream([track]));
+      this.metered = track;
+    }
+    for (const { pc } of this.peers.values()) {
+      const sender = pc?.getSenders()[0];
+      // Falla si la conexión se está cerrando: la siguiente ya nace con la voz buena.
+      if (sender && sender.track !== track) void sender.replaceTrack(track).catch(() => {});
+    }
+  };
+
+  /** Pone o quita el filtro. Mientras se prepara, se sigue oyendo la voz del micro. */
+  private async openFilter() {
+    const request = ++this.noiseRequest;
+    this.closeFilter();
+    this.noiseFailed = false;
+    this.sendVoice();
+    this.emit();
+    if (!this.cleanNoise) return;
+    try {
+      const filter = await openNoiseFilter(this.mic, this.sendVoice);
+      if (this.closed || request !== this.noiseRequest) return filter.close();
+      this.noiseFilter = filter;
+      this.sendVoice();
+    } catch (error) {
+      if (this.closed || request !== this.noiseRequest) return;
+      console.error("No se pudo quitar el ruido de fondo", error);
+      this.noiseFailed = true;
+      this.closeFilter();
+      this.sendVoice();
+    }
+    this.emit();
+  }
+
+  private closeFilter() {
+    this.noiseFilter?.close();
+    this.noiseFilter = undefined;
+  }
+
   private releaseMic() {
+    this.closeFilter();
     this.selfMeter.stop();
     for (const track of this.mic.getTracks()) {
       track.onended = null;
@@ -675,6 +742,8 @@ export class VoiceRoom {
       soundBlocked: this.soundBlocked && this.peers.size > 0,
       blocked: this.blocked,
       micId: this.mic.getAudioTracks()[0]?.getSettings().deviceId ?? "",
+      cleanNoise: this.cleanNoise,
+      noiseFailed: this.noiseFailed,
       screen: this.screen.getView(),
       chat: this.chat.getView(),
       peers: [...this.peers.values()].map(
